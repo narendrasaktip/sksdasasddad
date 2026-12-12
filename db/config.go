@@ -1125,6 +1125,23 @@ ON CONFLICT (agent_id,skill_name) DO UPDATE SET enabled=false`, agentID, skillNa
 	return err
 }
 
+// SeedSkillVisibility binds a newly created skill to the given agent keys. A skill
+// file on disk that no agent can see is dead weight — AgentSkillNames filters on
+// this table, so create_skill must write here too or the skill never loads.
+// Insert-if-absent, matching seedBuiltinSkillVisibility: an explicit toggle-off
+// survives, and re-creating the same skill does not override it.
+func (d *DB) SeedSkillVisibility(skillName string, agentKeys []string) error {
+	for _, key := range agentKeys {
+		if _, err := d.Exec(`
+INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
+SELECT id, $2, true FROM agents WHERE key=$1
+ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
+			return fmt.Errorf("skill %s → agent %s: %w", skillName, key, err)
+		}
+	}
+	return nil
+}
+
 // DeleteSkillVisibility removes all visibility rows for a skill (called on skill delete).
 func (d *DB) DeleteSkillVisibility(skillName string) error {
 	_, err := d.Exec(`DELETE FROM agent_skill_visibility WHERE skill_name=$1`, skillName)

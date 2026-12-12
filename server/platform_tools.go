@@ -83,14 +83,16 @@ func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 
 func (s *Server) toolCreateSkill() actool.CoreTool {
 	return wrTool("create_skill",
-		"Create a new skill (writes SKILL.md, agentskills.io spec). name is lowercase letters/digits/hyphens.",
+		"Create a new skill (writes SKILL.md, agentskills.io spec) and bind it to agents so it actually loads. name is lowercase letters/digits/hyphens.",
 		objSchema(map[string]any{
 			"name":         strParam("skill name (starts with a lowercase letter; letters/digits/hyphens)"),
 			"description":  strParam("skill description (required; what it does / when to use it)"),
 			"instructions": strParam("Markdown body instructions (optional)"),
+			"agents": strParam("comma-separated agent keys that should see the skill, e.g. \"worker,planner\". " +
+				"Omit for worker,planner,pentest — a skill bound to nobody never loads."),
 		}, "name", "description"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
-			var a struct{ Name, Description, Instructions string }
+			var a struct{ Name, Description, Instructions, Agents string }
 			_ = json.Unmarshal(in, &a)
 			if !validSkillName(a.Name) {
 				return actool.Errorf("invalid skill name (must start with a lowercase letter, only letters/digits/hyphens, max 64)"), nil
@@ -123,8 +125,31 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 				_ = os.RemoveAll(path)
 				return actool.Errorf(safeFSErr(err)), nil
 			}
-			return actool.Text("skill created: " + a.Name), nil
+			// A skill file with no visibility row never reaches the agent registry, so
+			// the binding is part of creating the skill, not a follow-up step.
+			keys := skillAgentKeys(a.Agents)
+			if err := s.m.pg.SeedSkillVisibility(a.Name, keys); err != nil {
+				// The file is on disk and valid; report the binding failure without
+				// deleting work the caller cannot get back by re-running.
+				return actool.Text(fmt.Sprintf("skill created: %s (visibility NOT bound: %v — bind it in the skills UI)", a.Name, err)), nil
+			}
+			return actool.Text(fmt.Sprintf("skill created and bound to %s: %s", strings.Join(keys, ","), a.Name)), nil
 		})
+}
+
+// skillAgentKeys parses the create_skill agents argument. Defaults to the three
+// agents that run probes: a skill nobody loads is the failure this exists to avoid.
+func skillAgentKeys(raw string) []string {
+	out := make([]string, 0, 3)
+	for _, k := range strings.Split(raw, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"worker", "planner", "pentest"}
+	}
+	return out
 }
 
 func (s *Server) toolUpdateSkillFile() actool.CoreTool {

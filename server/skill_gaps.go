@@ -1,10 +1,30 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 )
+
+// skillGapsBlock renders the miss backlog for the planner prompt: one line per
+// skill, highest miss count first. Empty when nothing is missing, so a healthy
+// platform adds nothing to the prompt. The skill names come from model tool
+// arguments, so the caller frames them with a data envelope.
+func (s *Server) skillGapsBlock(limit int) string {
+	gaps, err := s.m.PG().SkillGaps(context.Background(), limit)
+	if err != nil {
+		log.Printf("[skills] gap query failed: %v", err)
+		return ""
+	}
+	var b strings.Builder
+	for _, g := range gaps {
+		fmt.Fprintf(&b, "%s — %d miss(es), %d hit(s), agent %s\n", g.Skill, g.Misses, g.Hits, g.AgentKey)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
 
 // skillGaps reports skills the agent asked for but the platform did not
 // provide, aggregated by skill, agent, and task category. The source is the

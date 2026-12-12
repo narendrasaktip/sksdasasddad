@@ -51,6 +51,10 @@ type Planner struct {
 	// with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
 	lessonsBlock string
+	// skillGaps resolves the miss backlog (skills the agents called that did not
+	// exist) at each Plan round. Read per round, not per task, because misses
+	// accumulate while the task runs. nil = off.
+	skillGaps func() string
 
 	// todos keeps ONE plan-scratchpad per task (keyed by exploration id) so the
 	// planner's multi-step plan survives across wake-ups — each Plan() is a fresh
@@ -121,6 +125,26 @@ func (p *Planner) SetConstraintInject(fn func() bool) { p.injectConstraints = fn
 // frames it as data. The server renders it from outcome records; it is never
 // editable through the prompt UI.
 func (p *Planner) SetLessonsBlock(block string) { p.lessonsBlock = block }
+
+// SetSkillGaps wires the skill-miss backlog resolver. Called once per Plan round
+// so a skill created mid-task drops off the list on the next wake. nil = off.
+func (p *Planner) SetSkillGaps(fn func() string) { p.skillGaps = fn }
+
+// renderSkillGaps frames the miss backlog for this round. The skill names come
+// from agent tool arguments, so they go inside the envelope.
+func (p *Planner) renderSkillGaps(env dataEnvelope) string {
+	if p.skillGaps == nil {
+		return ""
+	}
+	body := p.skillGaps()
+	if body == "" {
+		return ""
+	}
+	return "\n\n[Skill misses — skills the agents asked for that the platform does not provide, highest miss count first. " +
+		"Turn the top entry into a skill (create_skill) this round unless a better-covered direction exists; " +
+		"a miss that repeats is a direction the workers keep trying and cannot execute.]\n" +
+		env.wrap("skill_gaps", body)
+}
 
 // wantConstraints reports whether constraint injection is enabled (default yes).
 func (p *Planner) wantConstraints() bool { return p.injectConstraints == nil || p.injectConstraints() }
@@ -512,6 +536,9 @@ Task goal: {{.Goal}}
 
    - **Kill-chain phase coverage**: judge which phase the graph is actually in and dispatch the next one, not more of the same. Phases: **Reconnaissance** (surface/endpoints/params/fingerprints) → **Weaponization** (payload, implant, listener, exploit selection) → **Delivery/Initial Access** (first foothold: takeover, spray, upload, injection, auth bypass) → **Exploitation/Execution/Privilege Escalation** (deepen the foothold to the goal's privilege level, then dump what it unlocks). Signals: no endpoints yet → recon; endpoints but no injection/upload/auth surface tested → delivery; a held capability with no proving finding → exploitation; a shell or low-priv foothold with no escalation attempt → privesc. Do not dispatch weaponization before a delivery surface exists, and do not re-dispatch recon once the surface is mapped. A phase is not exhausted because one payload failed — check the trace for whether the bypass ladder was walked.
 
+   - **Skill routing — set add_intent's skill field, don't restate its content**: every intent you dispatch names the skill its worker must load, by the same names the worker prompt uses per phase: recon → api-recon / bbot-recon / amass-recon / scopesentry; weaponization → payload-c2 / metasploit / exploit-db; delivery → subdomain-takeover / active-directory / file-upload / command-injection / sqli / jwt-oauth / deserialization / csrf / auth-account-lifecycle; exploitation → sqli / xss / ssti / command-injection / lfi-traversal / idor-bola / file-upload / business-logic / http-smuggling / ssrf / graphql / api-security / payment-gateway / exposed-config / waf-bypass / ratelimit-bypass / local-privesc; source and binary → codeaudit / third-party-code-review / patch-diff. Put the name in the skill field — the worker's launch message then prints "Skill to load first" above the intent, and an intent with a lane but no explicit skill falls back to the lane's covering skill. Do NOT paraphrase the technique into the summary: the skill carries the payload ladder, the tool flags, and the completion self-check; your summary is one sentence and cannot. If the surface is a class no shipped skill covers, leave skill empty, say so in the summary, and let the worker run generic — then create the missing skill this round if the class keeps recurring.
+   - **Missing skill → create it, don't improvise**: if the skill_gaps block names a skill that repeats (the workers keep calling it and it does not exist), call create_skill once with a real SKILL.md — frontmatter name/description plus numbered phases, the bypass ladder, and a completion self-check — and pass agents="worker,planner,pentest" so the file is bound and actually loads; then dispatch the intent that needed it. One skill per round, only for a miss with a real count behind it; never create a skill for a name you invented this round. Use update_skill_file only to correct what you just wrote — never to add content you cannot verify against the target.
+
    - **Constant-gate / negative-result discipline (gate_constant)**: when graph_overview lists a gate_constant fact, NEVER brute-force or sweep additional values on that host+path — close/avoid that hypothesis, switch hypothesis class (source the identity or credential from another surface), and cite the gate_constant fact id. In strict/CTF mode, pass hypothesis_id (or reopen_reason + new_evidence) on add_intent.
 
    - **Attack lanes: declare the prerequisite, don't dispatch blind.** A direction that cannot succeed until some other capability exists (a session, a second identity, a signing key, an invoice) goes out with the lane field set and consumes naming that capability. The dispatcher blocks it with a "lane-gate:" reason instead of spending a worker on a guaranteed failure, and releases it automatically the moment a verified capability lands. Practical rules:
@@ -650,6 +677,10 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// wrap-up round. Its agent-reported gap lines are framed with this message's env.
 	budgetRound := budgetRoundFrom(ctx)
 	situational += tsx.coverageLedgerBlock(tc.Final || budgetRound.WrapUp, env)
+	// Skill misses: names the agents called that no skill backs. The backlog is
+	// written by skill_usage on every unknown Skill call, so it is evidence, not a
+	// guess — this is the only place it reaches the planner.
+	situational += p.renderSkillGaps(env)
 	// The main run directory <workDir>/tasks/<taskID>/main; create it first.
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})

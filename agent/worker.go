@@ -513,7 +513,34 @@ func intentAssetIDs(intent *db.Node) []int64 {
 }
 
 func renderIntentTask(intent *db.Node) string {
-	return fmt.Sprintf("\n\n[The intent you claimed (your only job this time: do just this one, produce only facts, stop when done)]:\n%s\nIntent id: %d (pass it when writing back record_fact / report_finding)", string(intent.Payload), intent.ID)
+	return fmt.Sprintf("\n\n[The intent you claimed (your only job this time: do just this one, produce only facts, stop when done)]:\n%s\n%sIntent id: %d (pass it when writing back record_fact / report_finding)", string(intent.Payload), intentSkillDirective(intent), intent.ID)
+}
+
+// intentSkillDirective names the skill the planner bound to this intent as a first
+// action, and falls back to the lane's covering skill when the planner left the
+// skill out. Empty when neither is set, so an uncovered intent reads unchanged.
+// The planner's routing decision is the one made with the whole graph in view;
+// restating it here is what stops the worker from re-deriving a skill from a
+// one-sentence summary.
+func intentSkillDirective(intent *db.Node) string {
+	if intent == nil {
+		return ""
+	}
+	var p struct {
+		Skill string `json:"skill"`
+		Lane  string `json:"lane"`
+	}
+	if err := json.Unmarshal(intent.Payload, &p); err != nil {
+		return ""
+	}
+	skill := strings.TrimSpace(p.Skill)
+	if skill == "" {
+		skill = db.LaneSkill(strings.TrimSpace(p.Lane))
+	}
+	if skill == "" {
+		return ""
+	}
+	return fmt.Sprintf("Skill to load first: %q — invoke it with the Skill tool before the first probe and follow its phases.\n", skill)
 }
 
 // renderWorkerGraphOverview folds the global situational snapshot into the worker's

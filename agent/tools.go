@@ -1391,6 +1391,7 @@ type intentItem struct {
 	NotBefore    string            `json:"not_before"`
 	Summary      string            `json:"summary"`
 	Lane         string            `json:"lane"`
+	Skill        string            `json:"skill"`
 	AssetIDs     []json.RawMessage `json:"asset_ids"`
 	ParentIDs    []json.RawMessage `json:"parent_ids"`
 	Priority     int               `json:"priority"`
@@ -1480,6 +1481,13 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if it.WaitForLease {
 		payload["wait_for_lease"] = true
 	}
+	// The skill rides in the payload so the worker's launch message can name it.
+	// A skill chosen by the planner at dispatch time is the one place the routing
+	// decision is made with the full graph in view; leaving it in prose alone made
+	// the worker re-guess from a one-sentence summary.
+	if sk := strings.TrimSpace(it.Skill); sk != "" {
+		payload["skill"] = sk
+	}
 	if capWarn != "" {
 		payload["capability_shadow_warning"] = capWarn
 	}
@@ -1515,6 +1523,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"summary":        str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
 			"lane":           map[string]any{"type": "string", "enum": append([]string{""}, db.LaneNames()...), "description": "Optional attack lane. Tag an intent with a lane when it shares a prerequisite with other work, and declare that prerequisite in consumes — the dispatcher then refuses to run it until the prerequisite capability is held+verified, and blocks it with a plan-readable reason instead of burning a worker on a guaranteed failure. recon (surface/endpoints/params), auth-session (a usable account/session), payment-gateway (an invoice or callback to forge), business-logic (price token/ledger/state machine), object-auth (a second identity for cross-tenant reach), crypto-secret (a key/hash to crack or forge). Leave empty for ordinary work."},
 			"asset_ids":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
+			"skill":          str("Name of the shipped skill the worker must load before its first probe (e.g. api-recon, sqli, idor-bola, payment-gateway, waf-bypass, business-logic). Omit only when no shipped skill covers the class — then say in the summary that it is uncovered generic work."),
 			"not_before":     str("Optional RFC3339 time; do not execute this intent before it is due."),
 			"parent_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
 			"priority":       intp("priority 0-10, default 5"),

@@ -662,6 +662,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedAutoGoalConstraintBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
+	s.seedPlannerCreateSkillBinding() // create_skill/update_skill_file onto planner (one-time)
 	s.seedCompanyScopeRebind()
 	s.seedWorkerReadToolsUnbind()  // list_facts/list_companies/list_worker_traces unbound from worker's defaults (one-time)
 	s.seedWorkerReadbackRebind()   // repairs an old migration's wrong removal: re-binds search_all_worker_traces/get_worker_trace/node_detail back onto worker (one-time)
@@ -1005,7 +1006,7 @@ func (s *Server) reseedPentestPrompt() {
 // settings flag guard → done only once. Fresh DBs need nothing (SeedPromptIfEmpty already seeds the latest default). Structurally identical to
 // reseedGoalsPrompt.
 func (s *Server) reseedPlannerPrompt() {
-	const flag = "planner_prompt_compact_realistic_v3"
+	const flag = "planner_prompt_compact_realistic_v5" // v5: skill routing via add_intent.skill + lane fallback
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -1035,7 +1036,7 @@ func (s *Server) reseedPlannerPrompt() {
 // SeedPromptIfEmpty is first-insert-only; versions already in old DBs never got it, so version management [appends a new version] and switches to it; old versions stay in history and can be recovered.
 // settings flag guard → done only once. Fresh DBs need nothing. Structurally identical to reseedGoalsPrompt.
 func (s *Server) reseedWorkerPrompt() {
-	const flag = "worker_prompt_compact_v6"
+	const flag = "worker_prompt_compact_v7" // v7: launch message names the intent's skill
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -1529,6 +1530,23 @@ func (s *Server) seedPlannerDefaultBindings() {
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"report_finding"}); err != nil {
 		log.Printf("[planner] report_finding default binding failed: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedPlannerCreateSkillBinding binds create_skill + update_skill_file onto the
+// planner ONCE (guarded by a settings flag). Both are platform host tools seeded
+// to auto only; without the binding the planner cannot close a repeated skill
+// miss, which is the one place the backlog can be acted on. Fresh DBs need this
+// too, so the seed runs from seedOrchestrationTools after the tools exist.
+func (s *Server) seedPlannerCreateSkillBinding() {
+	const flag = "planner_create_skill_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"create_skill", "update_skill_file"}); err != nil {
+		log.Printf("[planner] create_skill default binding failed: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
