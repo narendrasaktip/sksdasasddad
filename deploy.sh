@@ -71,7 +71,27 @@ install -d -m 0755 /etc/docker
 if [[ ! -f /etc/docker/daemon.json ]]; then
   printf '%s\n' '{"dns":["1.1.1.1","8.8.8.8"]}' > /etc/docker/daemon.json
 fi
+# Docker ships 31 predefined /16-/20 pools. Every task network used to take one
+# implicitly, so the 32nd task failed with "all predefined address pools have
+# been fully subnetted". The runner now pins each task network to an explicit
+# 10.213.x.0/24, but a daemon that already burned its pools still refuses new
+# networks until the leaked ones are gone. Reclaim them once, here.
+reclaim_docker_pools() {
+  local leaked
+  leaked=$(docker network ls --filter label=artex.managed_by=artex-runner -q 2>/dev/null || true)
+  if [[ -n "$leaked" ]]; then
+    echo "Removing leaked runner networks: $(echo "$leaked" | wc -l)"
+    # shellcheck disable=SC2086
+    docker network rm $leaked >/dev/null 2>&1 || true
+  fi
+  # A network still attached to a live container cannot be removed; report the
+  # count so a full pool is visible instead of surfacing as a task failure.
+  local used
+  used=$(docker network ls --format '{{.Name}}' | grep -c '^artex-task-' || true)
+  echo "Runner task networks present: ${used:-0}"
+}
 systemctl enable --now docker
+reclaim_docker_pools
 
 # Do not enable UFW automatically: a cloud provider or existing SSH rule could be required.
 ufw allow OpenSSH

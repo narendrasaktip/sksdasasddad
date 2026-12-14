@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -312,6 +313,12 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 		"Internal":       internal,
 		"Labels":         labels,
 	}
+	if subnet := b.subnetFor(name); subnet != "" {
+		payload["IPAM"] = map[string]any{
+			"Driver": "default",
+			"Config": []map[string]string{{"Subnet": subnet}},
+		}
+	}
 	cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
 	if err != nil {
 		return err
@@ -322,6 +329,22 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 		return fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
 	}
 	return nil
+}
+
+// subnetFor derives a deterministic /24 for a runner-owned network from its
+// name, so a task network never competes for Docker's 31 predefined pools.
+// Docker's default pools are 172.17-172.31.0.0/16 and 192.168.0.0/16; the
+// 10.213.0.0/16 block is outside both and outside the RFC1918 ranges a target
+// scan is likely to touch. Empty means "let Docker allocate" (egress-net, which
+// is created once and never churns).
+func (b *DockerBackend) subnetFor(name string) string {
+	if !strings.HasPrefix(name, b.cfg.TaskNetPrefix) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(name))
+	// 10.213.<0-255>.0/24 — 256 task networks before any collision, and a
+	// collision only costs one failed create, not a pool exhaustion.
+	return fmt.Sprintf("10.213.%d.0/24", sum[0])
 }
 
 func (b *DockerBackend) connectNetwork(ctx context.Context, netName, containerID string) error {
