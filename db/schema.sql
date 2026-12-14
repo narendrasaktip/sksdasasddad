@@ -1654,3 +1654,61 @@ CREATE INDEX IF NOT EXISTS idx_coverage_ledger_history_task ON coverage_ledger_h
 -- written with the guarded terminal status, cleared when the task moves back to a
 -- non-terminal state (revive), so an earlier run's reason never marks a later one.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_reason TEXT NOT NULL DEFAULT '';
+
+-- =====================================================================
+-- Security runtime: risk decisions + hash-chained behaviour events.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS sec_policy_decisions (
+    id               BIGSERIAL PRIMARY KEY,
+    tenant_id        TEXT NOT NULL DEFAULT 'default',
+    task_id          TEXT NOT NULL DEFAULT '',
+    agent_name       TEXT NOT NULL DEFAULT '',
+    tool_name        TEXT NOT NULL,
+    risk_level       TEXT NOT NULL
+                        CHECK (risk_level IN ('info','low','medium','high','critical')),
+    confidence       REAL NOT NULL DEFAULT 0 CHECK (confidence >= 0 AND confidence <= 1),
+    decision         TEXT NOT NULL
+                        CHECK (decision IN ('allow','restrict','pause','quarantine','block')),
+    reason           TEXT NOT NULL DEFAULT '',
+    signals          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    input_digest     TEXT NOT NULL DEFAULT '',
+    policy_version   TEXT NOT NULL DEFAULT '',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sec_decisions_task
+    ON sec_policy_decisions(tenant_id, task_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_sec_decisions_risky
+    ON sec_policy_decisions(tenant_id, risk_level, id DESC)
+    WHERE risk_level IN ('high','critical');
+
+-- =====================================================================
+-- P. Behaviour events (C03)
+-- Append-only. Each row chains to the previous one via prev_hash/integrity_hash
+-- so a deleted or edited row breaks verification. The chain is global per tenant
+-- and serialized by an advisory lock during append.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS sec_security_events (
+    id             BIGSERIAL PRIMARY KEY,
+    tenant_id      TEXT NOT NULL DEFAULT 'default',
+    trace_id       TEXT NOT NULL,
+    span_id        TEXT NOT NULL,
+    parent_span_id TEXT NOT NULL DEFAULT '',
+    task_id        TEXT NOT NULL DEFAULT '',
+    agent          TEXT NOT NULL DEFAULT '',
+    event_type     TEXT NOT NULL,
+    severity       TEXT NOT NULL DEFAULT 'info'
+                      CHECK (severity IN ('info','low','medium','high','critical')),
+    occurred_at    TIMESTAMPTZ NOT NULL,
+    attributes     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    prev_hash      TEXT NOT NULL DEFAULT '',
+    integrity_hash TEXT NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sec_events_task
+    ON sec_security_events(tenant_id, task_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_sec_events_trace
+    ON sec_security_events(tenant_id, trace_id, id);
+CREATE INDEX IF NOT EXISTS idx_sec_events_time
+    ON sec_security_events(tenant_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sec_events_type
+    ON sec_security_events(tenant_id, event_type, id DESC);

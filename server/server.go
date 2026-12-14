@@ -1147,6 +1147,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/intercept/judge", s.interceptSetJudgeConfig)
 	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // cumulative token usage of fallback approval
 
+	// Security runtime: risk policy, kill switch, decisions, hash-chained events.
+	mux.HandleFunc("GET /api/security/policy", s.secGetRuntimePolicy)
+	mux.HandleFunc("PUT /api/security/policy", s.secSetRuntimePolicy)
+	mux.HandleFunc("POST /api/security/emergency-stop", s.secEmergencyStop)
+	mux.HandleFunc("GET /api/security/decisions", s.secListDecisions)
+	mux.HandleFunc("GET /api/security/decisions/summary", s.secDecisionSummary)
+	mux.HandleFunc("GET /api/security/events", s.secListEvents)
+	mux.HandleFunc("GET /api/security/events/verify", s.secVerifyChain)
+	mux.HandleFunc("GET /api/security/events/export", s.secExportEvents)
+	mux.HandleFunc("GET /api/security/events/health", s.secAuditHealth)
+	mux.HandleFunc("GET /api/security/tasks/{id}/timeline", s.secTaskTimeline)
+
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
 	// no-embed build the webui handler just 404s (run `next dev` separately).

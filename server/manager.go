@@ -26,6 +26,8 @@ import (
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/outbound"
+	"github.com/Autumn-27/artex/security/audit"
+	"github.com/Autumn-27/artex/security/policy"
 	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/artex/traffic/rewrite"
 	actool "github.com/Autumn-27/norma/tool"
@@ -318,6 +320,8 @@ type Manager struct {
 	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	audit       *audit.Recorder        // behaviour-event recorder (hash-chained)
+	taint       *policy.Taint          // untrusted-content tracker, shared per process
 
 	taskUserAgents config.TaskUserAgents // existing tasks verified at startup
 
@@ -528,6 +532,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	m := &Manager{
 		dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg),
+		audit: audit.NewRecorder(pg, 2048), taint: policy.NewTaint(15*time.Minute, 256),
 		taskUserAgents: cfg.TaskUserAgents,
 	}
 	// Behind any proxy in the path (the recording proxy, the global egress proxy,
@@ -1202,7 +1207,28 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
 	t.assessmentIdentity = m.taskUserAgents[t.ID]
+	m.wireRisk(t.Guard)
 	return t
+}
+
+// wireRisk attaches the risk evaluator, the behaviour-event recorder, the
+// untrusted-content tracker, the egress mirror and the operator kill switch to a
+// guard. Every piece is optional: with no DB the guard keeps its rule-only
+// behaviour.
+func (m *Manager) wireRisk(g *guard.Guard) *guard.Guard {
+	if g == nil {
+		return g
+	}
+	if m.pg != nil {
+		g.WithRisk(guard.NewRiskEvaluator(m.pg).WithTaint(m.taint))
+	}
+	g.WithAudit(m.audit).WithTaint(m.taint)
+	if m.pg != nil {
+		pol := m.pg.GetRuntimePolicy()
+		g.WithEgressPolicy(pol.EgressMode == "enforce", strings.Contains(pol.EgressAllow, "*"))
+		g.WithEmergencyStopFunc(func() bool { return m.pg.GetRuntimePolicy().EmergencyStop })
+	}
+	return g
 }
 
 // targetScope is the approval scope of this task's tool calls for the target
