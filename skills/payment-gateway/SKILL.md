@@ -1,18 +1,19 @@
 ---
 name: payment-gateway
-description: "Invoke skill when the engagement authorizes testing of a payment integration: Indonesian gateway callbacks (DOKU SNAP, Midtrans, Xendit, Tripay, Tokopay, Digiflazz), signature-scheme identification and forgery, SNAP token flow, invoice lifecycle abuse, webhook replay, callback-to-credit proof, and the digital-goods top-up order path for sites with no callback at all — status-set approval, proof-of-transfer approval, SKU/price swap, fulfilment race, direct voucher endpoint, kode unik reconciliation collisions, supplier/H2H callback forgery, and deposit-ledger abuse."
+description: "Invoke skill when the engagement authorizes testing of a payment integration: Indonesian gateway callbacks (DOKU SNAP, Midtrans, Xendit, Tripay, Tokopay, Digiflazz), signature-scheme identification and forgery, SNAP token flow, invoice lifecycle abuse, webhook replay, callback-to-credit proof, payment-broker pivot (unauthenticated audit-trail, placeholder API key, unauthenticated signing oracle, merchant-API auth bypass, supplier-deposit drain), and the digital-goods top-up order path for sites with no callback at all — status-set approval, proof-of-transfer approval, SKU/price swap, fulfilment race, direct voucher endpoint, kode unik reconciliation collisions, supplier/H2H callback forgery, and deposit-ledger abuse."
 ---
 
 # Payment Gateway and Webhook Forgery
 
 Companion to `business-logic` and `api-security`. Standing finding quality gates apply — a forged callback is a finding only when the server acts on it (balance credited, order fulfilled, invoice marked paid), and that action is captured in a response.
 
-Two shapes, and the first branch you take depends on which one the target is:
+Three shapes, and the first branch you take depends on which one the target is:
 
 1. **Gateway-mediated** — a real provider (DOKU, Midtrans, Xendit, Tripay, Tokopay, Digiflazz, Nicepay, iPay88, Faspay, Duitku) sends a signed callback. Go to Phase 0 → Phase 1 → Phase 2, forge the signature.
-2. **Order-mediated** — digital goods (Steam Wallet, Google Play, ML diamonds, pulsa, PPOB) where a human approves a transfer. Nothing is signed, so there is nothing to forge. Go straight to **Phase 2b**; Phase 0–2 will find nothing and cost a run.
+2. **Broker-mediated** — the storefront is a thin front and a separate payment broker host holds the merchant API key, the supplier deposit, and the fulfilment route. The broker is the weaker target. Go to **Phase 2a** first; it is one request and it is where the free goods live.
+3. **Order-mediated** — digital goods (Steam Wallet, Google Play, ML diamonds, pulsa, PPOB) where a human approves a transfer. Nothing is signed, so there is nothing to forge. Go straight to **Phase 2b**; Phase 0–2 will find nothing and cost a run.
 
-Decide with one request, not a guess: `curl -s "$BASE/api/products" | head -c 200`. A catalogue of voucher denominations plus an admin approval state means branch 2.
+Decide with one request, not a guess: `curl -s "$BASE/api/products" | head -c 200`. A catalogue of voucher denominations plus an admin approval state means branch 3. A `provider_ref` in any order response, or a broker hostname in the JS bundle, means branch 2 — and branch 2 outranks branch 3, because the broker's deposit pays for the goods either way.
 
 ## Boundaries
 
@@ -20,6 +21,7 @@ Decide with one request, not a guess: `curl -s "$BASE/api/products" | head -c 20
 - Every forged callback gets recorded before/after: balance, order state, fulfilment record. Restore where the app has a cancel/void path.
 - Do not spend money you did not create. A credit you forged is the proof; a real transfer is out of scope.
 - Callbacks are usually unauthenticated endpoints. Sending one is a request, not a DoS: one per test, with the target's own order id.
+- **A broker write route spends the merchant's real prepaid deposit.** `POST /ppob/v1/transaction` and its siblings are not idempotent previews — every accepted create is a real, irreversible supplier charge. Read routes (balance, price list, audit trail) are free and prove the bypass; the write route is the free-goods proof and needs an explicit spend cap (one charge, lowest SKU) recorded before it fires. Measure the deposit before and after (`cek-saldo`) so the delta is the evidence.
 
 ## Phase 0 — Identify the provider and capture the genuine article
 
@@ -132,6 +134,27 @@ signature_key = SHA512(order_id + status_code + gross_amount + server_key)
 ```
 
 with `status_code` and `gross_amount` taken from the callback body. `gross_amount` is a string with two decimals (`"1000.00"`). This is the classic forgery: a leaked server key lets you settle any order.
+
+## Phase 2a — The broker is the target, not the storefront
+
+Before you spend a step on the storefront's checkout, find out who actually moves the money. A digital-goods store is a thin front; the payment broker behind it holds the merchant API key, the supplier deposit, and the fulfilment route. The broker is usually a *different host* on a *different domain*, and it is usually the weaker of the two.
+
+```bash
+# the storefront's own JS and API responses name its broker
+grep -rhoaE '(gwlite|gateway|broker|payment|pay|tripay|tokopay|digiflazz|nirava|duitku|oy|midtrans|xendit)[a-z0-9.-]*\.(id|com|co\.id)' recon/js/*.js | sort -u
+curl -s "$BASE/api/v1/transactions/<any>/status" | jq -r '.data.provider_ref // empty'
+# provider_ref like TRX-20261212-0448A9 is the broker's own ref — the broker host is in the storefront's payment config
+```
+
+Once the broker host is known, walk it as its own target, not as a sub-path of the store:
+
+1. **Unauthenticated debug/audit routes.** `/v1/audit-trail`, `/v1/audit-trail/ui`, `/debug`, `/logs`, `/v1/requests` — a broker that logs every merchant call often serves that log with no auth. The log contains live invoice codes, `ref_id`s, customer PII, and the merchant's running deposit balance. This is the highest-yield single request against a broker.
+2. **Placeholder API keys.** Try the literal strings `bearer`, `Bearer`, `test`, `sandbox`, `demo`, `apikey`, `key`, `secret`, `changeme`, and the merchant's own name in lower/upper case. A broker that ships a documented sample key and never rotates it accepts `bearer` as a real credential. Measure it: N key values tried, M accepted.
+3. **Signing oracle.** If the broker exposes `POST /v1/create-signature`, `/sign`, `/hmac`, or returns `expected_signature` in a 401 body, it will sign any endpoint+body for you. That is a full authentication bypass on the merchant API — no secret needed. Mint a signature, call a read route, and show real data (balance, price list) in the response.
+4. **App binding is not auth.** `X-App: <merchant>` may be enforced (`APP_MISMATCH` on a wrong value) while the key is still a placeholder. App binding tells you *which* merchant to name; it does not stop you.
+5. **Write routes last.** `POST /ppob/v1/transaction`, `/payment/cashin/create`, `/deposit` — probe reachability with a missing-field payload first (`rc=98`, `400 invalid payload`), then decide whether a real write is in scope. A write here spends the merchant's prepaid supplier deposit; it is a real, irreversible charge.
+
+The broker's read routes (balance, price list, audit trail) are free and prove the bypass. The write route is the free-goods path — it creates a real supplier order against the merchant's deposit and returns the delivered serial. That is the unpaid checkout: the storefront never sees a payment, the broker charges the merchant, the attacker gets the code.
 
 ## Phase 2b — Digital-goods top-up sites: no callback to forge
 
@@ -336,7 +359,14 @@ When the row says "derive", `pgsig.py identify` against one captured callback se
 
 ## Worker checklist
 
-- [ ] **Branch chosen first**: gateway-mediated vs order-mediated, decided from the product catalogue and the order states — not assumed
+- [ ] **Branch chosen first**: gateway-mediated vs broker-mediated vs order-mediated, decided from the product catalogue, the order states, and any `provider_ref` in an order response — not assumed
+- [ ] **Broker host identified** from the storefront's JS bundle or a `provider_ref` prefix, and walked as its own target
+- [ ] Broker unauthenticated audit-trail / debug / log route tried (`/v1/audit-trail`, `/v1/audit-trail/ui`, `/debug`, `/logs`)
+- [ ] Broker placeholder API key tried (`bearer`, `test`, `sandbox`, `demo`, `apikey`, merchant name in lower/upper case); accepted/tried ratio recorded
+- [ ] Broker signing oracle tried (`/v1/create-signature`, `/sign`, `/hmac`, or `expected_signature` in a 401 body); minted signature accepted on a read route
+- [ ] Broker read routes proven with real data (balance, price list, audit trail) before any write route is touched
+- [ ] Broker write route (`/ppob/v1/transaction`, `/payment/cashin/create`, `/deposit`) probed for reachability with a missing-field payload; spend cap recorded before any real charge
+- [ ] Deposit balance measured before and after any accepted write; the delta is the evidence
 - [ ] Provider identified from the bundle, not guessed (branch 1)
 - [ ] One genuine callback captured as raw bytes plus headers (branch 1)
 - [ ] Scheme identified by recomputation, with the matching construction named (branch 1)
@@ -359,6 +389,8 @@ When the row says "derive", `pgsig.py identify` against one captured callback se
 
 ## Penetration testing checklist
 
+- [ ] Broker host enumerated as its own target: audit-trail, debug, logs, create-signature, merchant balance, price-list, ppob transaction, cashin
+- [ ] Broker placeholder key and signing oracle tested; read routes proven with real data before any write
 - [ ] Callback endpoint enumerated (payment, topup, ppob, deposit, settlement, retry, cek-status)
 - [ ] Signature scheme identified against a real sample
 - [ ] Every provider-specific construction tried: SNAP symmetric, SNAP B2B RSA, body HMAC, static token, Basic server key

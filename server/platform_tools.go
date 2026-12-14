@@ -128,6 +128,9 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 			// A skill file with no visibility row never reaches the agent registry, so
 			// the binding is part of creating the skill, not a follow-up step.
 			keys := skillAgentKeys(a.Agents)
+			if s.m == nil || s.m.pg == nil {
+				return actool.Text(fmt.Sprintf("skill created: %s (visibility NOT bound: no database in this context — bind it in the skills UI)", a.Name)), nil
+			}
 			if err := s.m.pg.SeedSkillVisibility(a.Name, keys); err != nil {
 				// The file is on disk and valid; report the binding failure without
 				// deleting work the caller cannot get back by re-running.

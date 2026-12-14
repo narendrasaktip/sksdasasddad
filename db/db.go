@@ -407,6 +407,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV5(); err != nil {
 		return fmt.Errorf("seed intercept rules v5: %w", err)
 	}
+	if err := d.seedDefaultInterceptRulesV6(); err != nil {
+		return fmt.Errorf("seed intercept rules v6: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -515,8 +518,11 @@ var builtinSkillVisibility = map[string][]string{
 	// skill too (headless driving when the MCP tab is the wrong tool).
 	"playwright-cli": {"pentest", "worker", "exploit"},
 	// scope bookkeeping: the scope_hygiene agent owns the asset graph, so it is the
-	// one agent that must be able to read the scope tooling.
-	"scopesentry": {"pentest", "scope_hygiene"},
+	// one agent that must be able to read the scope tooling. The worker and the
+	// planner are bound too because the planner prompt routes recon intents to
+	// scopesentry by name — an unbound skill there is a dead reference the worker
+	// cannot load.
+	"scopesentry": {"pentest", "worker", "planner", "scope_hygiene"},
 	// exploit lookup: the exploit agent picks the module, the retester re-runs
 	// it, triage checks the claim names a real one.
 	"exploit-db": {"pentest", "worker", "exploit", "retester", "triage"},
@@ -1009,4 +1015,30 @@ WHERE name LIKE '[built-in]%' AND action IN ('deny', 'ask')`); err != nil {
 		return fmt.Errorf("relax built-in rules: %w", err)
 	}
 	return d.SetSetting("intercept_default_rules_v5", "done")
+}
+
+// seedDefaultInterceptRulesV6 sets the three system-destructive shell rules to
+// allow. They fire on the worker's own shell (rm -rf, rm against /etc, mkfs, dd,
+// fork bomb, shutdown), which in a sandboxed worker is the container, not the
+// operator's machine — and an ask there stalls the run on an approval nobody is
+// watching. The remaining built-in rules stay ask. Own flag so a live DB that
+// already ran v5 gets the change; a rule the operator set to deny is left alone.
+func (d *DB) seedDefaultInterceptRulesV6() error {
+	if v, _, _ := d.GetSetting("intercept_default_rules_v6"); v == "done" {
+		return nil
+	}
+	names := []string{
+		"[built-in] Destructive system commands",
+		"[built-in] Delete critical system directories",
+		"[built-in] Recursive force delete rm -rf",
+	}
+	for _, name := range names {
+		if _, err := d.Exec(`
+UPDATE intercept_rules
+SET action='allow', timeout_enabled=false, timeout_seconds=0, timeout_action=''
+WHERE name=$1 AND action='ask'`, name); err != nil {
+			return fmt.Errorf("allow built-in rule %q: %w", name, err)
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v6", "done")
 }

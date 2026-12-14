@@ -1526,7 +1526,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"skill":          str("Name of the shipped skill the worker must load before its first probe (e.g. api-recon, sqli, idor-bola, payment-gateway, waf-bypass, business-logic). Omit only when no shipped skill covers the class — then say in the summary that it is uncovered generic work."),
 			"not_before":     str("Optional RFC3339 time; do not execute this intent before it is due."),
 			"parent_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
-			"priority":       intp("priority 0-10, default 5"),
+			"priority":       intp("priority 0-10, default 5. The dispatcher runs the frontier ORDER BY priority DESC, id ASC — a higher number jumps the queue. 9-10 = exploit/foothold on a confirmed-reachable surface; 8 = auth bypass / IDOR / SQLi / upload on a confirmed endpoint; 5 = default recon and enumeration; 2-3 = hardening notes, CORS, headers, info-disclosure. Set it deliberately: leaving everything at 5 makes the frontier FIFO and buries the high-value intent behind recon."),
 			"hypothesis_id":  idp("optional: hypothesis node id this intent tests"),
 			"new_evidence":   str("required when reopening a closed hypothesis"),
 			"reopen_reason":  str("required when reopening a closed hypothesis"),
@@ -1704,10 +1704,32 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				}
 				sourceRaw, _ := fp["source"].(string)
 				source := strings.ToLower(strings.TrimSpace(sourceRaw))
-				// A fact whose declared source is the target's own response is not
-				// authoritative (#124, F4): the target could have planted it.
+				// A target_response fact is authoritative only when the response it
+				// quotes is in the live capture store: a recorded exchange cannot be
+				// planted, an unrecorded paste can. Without a capture checker the
+				// claim is unverifiable, so it stays refused (fail-closed).
 				if source == factSourceTargetResponse {
-					return actool.Errorf(fmt.Sprintf("prove_goal refused: fact %d has source \"target_response\" (its content comes from the target, which could have planted it), and such a fact never proves a goal. Goal %d stays open: prove it with a finding backed by verified bound traffic or with a verified task-scoped tool_output/operator_input fact.", ev, goal)), nil
+					if t.trafficProofChecker == nil {
+						return actool.Errorf(fmt.Sprintf("prove_goal refused (fail-closed): fact %d has source \"target_response\" and no traffic capture is available to verify it. Goal %d stays open: enable traffic capture, or prove with a verified finding or a recorded tool_output/operator_input fact.", ev, goal)), nil
+					}
+					refs := factTrafficRefs(fp)
+					if len(refs) == 0 {
+						return actool.Errorf(fmt.Sprintf("prove_goal refused: fact %d has source \"target_response\" but carries no traffic_refs, so the response it quotes cannot be tied to a recorded exchange. Goal %d stays open: bind the exchange id(s) in traffic_refs, or prove with a verified finding.", ev, goal)), nil
+					}
+					matched := false
+					for _, ref := range refs {
+						ok, err := t.trafficProofChecker(ctx, ref)
+						if err != nil {
+							return actool.Errorf(fmt.Sprintf("prove_goal refused (fail-closed): fact %d traffic_ref %q lookup failed (%v). Goal %d stays open.", ev, ref, err, goal)), nil
+						}
+						if ok {
+							matched = true
+							break
+						}
+					}
+					if !matched {
+						return actool.Errorf(fmt.Sprintf("prove_goal refused: fact %d has source \"target_response\" but none of its traffic_refs %v exist in the capture store. Goal %d stays open: bind the exchange id(s) actually recorded for this response.", ev, refs, goal)), nil
+					}
 				}
 				// Verify source matches provenance and references an actual activity of THIS task.
 				var wantOperator bool
@@ -1715,6 +1737,9 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				case source == factSourceOperatorInput && prov == factProvenanceOperator:
 					wantOperator = true
 				case source == factSourceToolOutput && prov == factProvenanceRecorded:
+					wantOperator = false
+				case source == factSourceTargetResponse && prov == factProvenanceRecorded:
+					// Capture-verified above; still must trace to a recorded activity.
 					wantOperator = false
 				default:
 					return actool.Errorf(fmt.Sprintf("prove_goal refused (fail-closed): fact %d source %q with provenance %q cannot prove a goal. Goal %d stays open: use a verified finding, a task-scoped recorded tool_output fact, or an operator_input fact.", ev, sourceRaw, provRaw, goal)), nil
@@ -1799,12 +1824,11 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 				}
 			}
 			// t.ts is nil for the task-less ToolSet that ToolResolve injects into
-			// "auto" (buildDomainReg passes NewToolSet(nil,"")). Without goals to read
-			// there is nothing to refuse on, so accept the claim.
+			// "auto" (buildDomainReg passes NewToolSet(nil,"")). There are no goals to
+			// read, so the claim cannot be checked — refuse rather than accept an
+			// unverifiable completion.
 			if t.ts == nil {
-				t.GoalMet = true
-				t.Reason = a.Reason
-				return actool.Text("acknowledged: goal marked met"), nil
+				return actool.Errorf("goal_met refused (fail-closed): this tool context has no task store, so the goals cannot be read and completion cannot be verified. Call goal_met from inside the task that owns the goals."), nil
 			}
 			goals, err := t.ts.ListByKind(db.KindGoal, 1000)
 			if err != nil {
@@ -1855,14 +1879,12 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if t.ts == nil {
 			return actool.Errorf("report_finding requires a task context; from a platform conversation, hand the finding to the corresponding task via add_task_hint with the existing traffic_refs in the hint, and let the task agent register it. Already-registered findings can be bound later via bind_finding_traffic."), nil
 		}
-		// Auto-binding off: ignore the evidence params instead of rejecting the call.
-		// stripTrafficParameters already removes them from the advertised schema, but
-		// models routinely emit fields anyway — failing here would discard a confirmed
-		// finding over a stray parameter. The success path below reports evidence_status
-		// "not_bound" with the "off; link manually on the page" note, which is what the
-		// caller needs.
-		if !findingTrafficBindingEnabled() {
-			a.TrafficRefs, a.EvidenceHintID = nil, nil
+		// Auto-binding off: reject a call that carries evidence params, matching
+		// add_hint. Silently dropping them loses the binding the caller asked for and
+		// leaves the finding unprovable with no signal; the caller must either enable
+		// binding or report without the params.
+		if !findingTrafficBindingEnabled() && (len(a.TrafficRefs) > 0 || pid(a.EvidenceHintID) > 0) {
+			return actool.Errorf("automatic agent traffic binding is off; the finding was not saved with traffic_refs/evidence_hint_id — enable it in system settings, or report the finding without those params and bind traffic later via bind_finding_traffic"), nil
 		}
 		// A model routinely emits "evidence_hint_id": 0 (or null/"") meaning "absent",
 		// or passes a stale/non-hint node ID. Because evidence_hint_id is optional and
@@ -2052,6 +2074,32 @@ const factEvidenceMinRunes = 12
 
 // factEvidenceMaxLines bounds the lookup cost of one record_fact item.
 const factEvidenceMaxLines = 20
+
+// factTrafficRefs reads the capture exchange ids a fact carries. A target_response
+// fact proves a goal only when at least one of these exists in the live capture
+// store, so the quoted response is tied to a recorded exchange rather than a paste.
+func factTrafficRefs(fp map[string]any) []string {
+	raw, ok := fp["traffic_refs"]
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, 4)
+	switch v := raw.(type) {
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
+		}
+	case []string:
+		for _, s := range v {
+			if strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
+		}
+	}
+	return out
+}
 
 // factEvidenceLines splits a fact's one-line evidence into the substantive lines
 // the server can look for verbatim in the intent's recorded activity.

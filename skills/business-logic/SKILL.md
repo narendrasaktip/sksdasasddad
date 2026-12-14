@@ -1,6 +1,6 @@
 ---
 name: business-logic
-description: "Invoke skill when the engagement authorizes business-logic testing: workflow step skipping, price-token/HMAC integrity (forge, crack, replay), balance and ledger double-spend, order state-machine violations, quantity and line-item coercion, coupon and refund abuse, and limit bypass on multi-step transactions."
+description: "Invoke skill when the engagement authorizes business-logic testing: workflow step skipping, price-token/HMAC integrity (forge, crack, replay), balance and ledger double-spend, order state-machine violations, quantity and line-item coercion, coupon and refund abuse, limit bypass on multi-step transactions, and the payment-broker pivot (the third-party host that actually holds the merchant deposit and fulfils the goods)."
 ---
 
 # Business Logic
@@ -34,6 +34,30 @@ Then list, for each step, what the server must be re-checking and probably is no
 - Go backwards: return to `cart` after payment and add an item
 - Parallel: two tabs at the same step with different values
 - Abandon and resume: leave a cart, change the price elsewhere, resume
+
+### Phase 2b: single-use token race (TOCTOU)
+
+Any flow that mints a token in step 1 and consumes it in step 2 — `validationToken`, `checkoutToken`, `quoteId`, `nonce`, `idempotencyKey` — is a check-then-act. The check and the consume are usually two statements, so N concurrent requests all read "unconsumed" before any commits.
+
+```python
+# mint once
+TK = post("/v3/inquiry/user", body)["data"]["validationToken"]
+time.sleep(1.2)                      # token becomes usable
+bar = threading.Barrier(N)
+def fire(i):
+    bar.wait()                       # release all threads together
+    res[i] = post("/v3/order", {"validationToken": TK})
+```
+
+| Observation | Meaning |
+|---|---|
+| N concurrent → N × 200, N distinct ids | Race confirmed — token consumed non-atomically |
+| N concurrent → 1 × 200, N−1 × 400 "expired" | Winner consumed first; still a race, just narrower |
+| Sequential reuse → 400 | Single-use *is* enforced, so the defect is the race, not a missing check |
+
+Prove persistence, not just the 200: read each returned id back through a second endpoint and show distinct server-side ids / distinct payment references. A client-side echo of the same id is not proof.
+
+Counter-test is mandatory: replay the token **sequentially** and record the 400s. Without it you cannot tell a race from a missing check, and the two are different findings.
 
 ## Phase 3: break the values
 
@@ -159,11 +183,56 @@ Measure the gain in the server's own total, then confirm it at checkout and, if 
 - Invite/seat limits: accept an invite after the seat count is full
 - File size/count limits: bypass with chunked upload or a second request
 
+## Phase 4b: the third party that actually holds the money
+
+Before you conclude a money flow is clean, check whether the flow leaves the target. A storefront that sells digital goods is usually a thin front over a **payment broker** on a different host — the broker holds the merchant API key, the supplier deposit, and the fulfilment route. The storefront's own checkout can be airtight while the broker is wide open, and the broker's deposit pays for the goods either way.
+
+Find it from the storefront's own responses, not by guessing:
+
+```bash
+# provider_ref / broker ref in any order or status response
+curl -s "$BASE/api/v1/transactions/<code>/status" | jq -r '.data.provider_ref // empty'
+# broker hostname in the JS bundle
+grep -rhoaE '(gwlite|gateway|broker|payment|pay|nirava|tripay|tokopay|digiflazz|duitku|oy|midtrans|xendit)[a-z0-9.-]*\.(id|com|co\.id)' recon/js/*.js | sort -u
+```
+
+Then walk the broker as its own target — the full ladder is in `payment-gateway` Phase 2a. The three that pay, in order:
+
+| Test | Gain when |
+|---|---|
+| Unauthenticated audit-trail / debug / log route (`/v1/audit-trail`, `/debug`, `/logs`) | Live invoice codes, `ref_id`s, customer PII, merchant deposit balance — free |
+| Placeholder API key (`bearer`, `test`, `sandbox`, `demo`, `apikey`, merchant name) | Merchant-API auth bypass; read balance and price list |
+| Unauthenticated signing oracle (`/v1/create-signature`, or `expected_signature` in a 401 body) | Mint valid signed requests for any endpoint+body — full bypass, no secret |
+
+The broker's **write** route (`/ppob/v1/transaction`, `/payment/cashin/create`, `/deposit`) is the free-goods path: it creates a real supplier order against the merchant's prepaid deposit and returns the delivered serial. That is the unpaid checkout — the storefront never sees a payment, the broker charges the merchant, the attacker gets the code. It is a real, irreversible charge: record a spend cap (one charge, lowest SKU) and measure the deposit before and after.
+
 ## Phase 5: prove the gain
 
 - The gain must be visible in a server response: a lower total, a credit balance, an extra seat, a fulfilled order at the wrong price
 - Measure it: "total 249.00 → 1.00", "balance 0 → 50", "3 of 3 seats used, 4th accepted"
 - Check whether the gain survives a page reload (server-side) or only exists in the UI (client-side)
+
+### Phase 5b: prove by read-back, never by echo
+
+The response to a write is the server telling you what it *accepted*, not what it *stored*. A DTO whitelist silently drops the fields you injected and echoes a 200 anyway.
+
+- Write, then read the object back through a **different** endpoint (`GET /transaction/{id}`, `GET /me/order`, the invoice PDF) and compare the persisted value.
+- Price tamper: inject `amount`, `total`, `price`, `subtotal`, `discount`, `adminFee`, `uniqueCode` into the create body; read back and check the arithmetic holds (`amount + fee − discount + uniqueCode == total`). 500/500 honest arithmetic = clean, record it as a negative.
+- Status tamper: set `status: "paid"` in the body, read back the status from the detail route.
+- If the write response and the read-back disagree, the read-back wins — and the disagreement itself is worth a fact.
+
+### Phase 5c: stop conditions — when a class is genuinely dead
+
+Record the negative and move on when the evidence is structural, not when one payload failed:
+
+| Signal | Conclusion |
+|---|---|
+| 13 transport variants (form, multipart, chunked, HPP, method-override) all return the same 406, including an empty body | Gate runs pre-body (middleware). Encoding cannot bypass it. Needs a real token/IP — stop. |
+| Every header-trust variant (`X-Forwarded-For`, `X-Original-URL`, `X-Rewrite-URL`, proxy headers) returns a byte-identical 401 | Guard runs before routing. Header ladder is futile — stop. |
+| Callback route 404 across 35+ paths, and the gateway's callback URL is configured server-side | Callback forging is dead by design. Do not burn budget on the merchant key. |
+| Handler 404 + `OPTIONS` shows no write method + the JS bundle has no call site | Feature absent. Stop guessing paths. |
+
+A negative recorded this way is real work: name the class, the surfaces, the method, and the control that killed it.
 
 ## Completion self-check
 
@@ -194,4 +263,6 @@ Measure the gain in the server's own total, then confirm it at checkout and, if 
 - [ ] Coupon reuse, stacking, and cross-account reuse tried
 - [ ] Refund and double-spend paths tried
 - [ ] Rate, quota, trial, and seat limits tried with bypass variants
+- [ ] Broker host identified from `provider_ref` or the JS bundle, and walked as its own target (audit-trail, placeholder key, signing oracle, write route)
+- [ ] Broker deposit measured before and after any accepted write; the delta is the evidence
 - [ ] Evidence carries the flow, the broken step, and the before/after numbers

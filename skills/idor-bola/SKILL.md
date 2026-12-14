@@ -51,6 +51,30 @@ diff /tmp/own.json /tmp/other.json
 - Content-type swap: JSON body accepted where form is checked, or vice versa
 - Version swap: `/api/v1/` checked, `/api/v2/` or `/api/internal/` not
 
+### Phase 3b: the identifier is a bearer token
+
+When the object key is a long opaque string — `invoiceNumber`, `orderCode`, `referenceNumber`, `trackingId` — the key itself is the credential. Two consequences:
+
+- **No second account needed.** If the detail route returns the object with no session at all, the boundary is already broken; the "two identities" rule applies to *authorization* checks, not to a route that has none.
+- **The key must be recovered first.** A masked key in a list (`BJxxxxxxxxxxxxB50`) is recoverable when the list accepts a filter DSL: bisect the prefix (`invoice_number:BJO2026121328D281A82`, then extend one char at a time) and the row count confirms each character. ~20 requests per key.
+
+Then read the object through **every** route that accepts the key:
+
+| Route | Often missed because |
+|---|---|
+| `GET /v3/order/{invoice}` | the obvious one |
+| `GET /id-id/invoices/{invoice}` (SSR) | `__NEXT_DATA__` / `pageProps` embeds the full object, unmasked |
+| `GET /_next/data/{buildId}/id-id/invoices/{invoice}.json` | same data, JSON, no HTML parsing |
+| `GET /invoice/{code}/pdf` | the PDF renderer often skips the masking layer |
+
+A public "check your invoice" feature is still a finding when it returns another customer's phone, game ID, or payment payload — link possession is not authorization for the fields inside.
+
+### Phase 3c: the list is the weaker route
+
+Before concluding a detail route is hardened, fetch the same objects through the list. Detail handlers mask (`087xxxx660`) and strip nested objects (`productDetail: {}`); list handlers frequently serialize the raw DTO. The list is where the credential, the voucher, and the unmasked phone live.
+
+Measure the list: page it out, count rows, count unmasked fields, and name the distinct secrets (vouchers, tokens, plaintext passwords) with their count.
+
 ## Phase 4: vertical and mass assignment
 
 - Vertical: call an admin-only object with the low-privilege token (`/api/admin/users/1`)
@@ -67,12 +91,14 @@ diff /tmp/own.json /tmp/other.json
 
 ## Completion self-check
 
-- [ ] Two identities used, and both are named in the evidence
+- [ ] Two identities used, and both are named in the evidence — or the route proven to require none
 - [ ] The response body of the foreign object is captured, not just the status code
 - [ ] Hit rate measured over a sample, with the denominator
 - [ ] The fields exposed are named
 - [ ] Write reach proven or explicitly ruled out
 - [ ] Every touched object ID recorded
+- [ ] The object read through every route that accepts its key (path, list, SSR, export, PDF)
+- [ ] List route compared against detail route; the weaker one is the one reported
 
 ## Worker checklist
 

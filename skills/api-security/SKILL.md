@@ -110,6 +110,27 @@ BFLA, function level:
 - [ ] GraphQL nested traversal reaching unauthorized data.
 - [ ] spec files exposing internal endpoints.
 
+#### Phase 9b: list vs detail — always compare both
+
+The list route and the single-object route are separate handlers with separate serializers, and the list is routinely the *less* protected one. Never stop at the detail view.
+
+| Compare | What it catches |
+|---|---|
+| `GET /orders/{id}` vs `GET /orders?user=…` | detail masks `phone` → `087xxxx660` and strips `productDetail`; list returns both raw |
+| `GET /users/me` vs `GET /users?page=1` | detail scopes to caller; list is store-wide |
+| `GET /invoices/{code}` vs `GET /invoices?filter=…` | detail requires the token; list accepts a filter DSL over the same columns |
+| SSR page vs its JSON API | `__NEXT_DATA__` / `pageProps` embeds the full object the API masks |
+
+Rule: for every object you can read, fetch it through **every** route that returns it — path id, query filter, list, export, SSR hydration, PDF/HTML render — and diff the field sets. The route with the fewest fields is not the ceiling; it is the one that was hardened.
+
+#### Phase 9c: pagination and filter-DSL bypass
+
+- `page=-1`, `page=-2`, `page=0`, `limit=0`, `limit=99999` — a negative page often means "no LIMIT" in the ORM.
+- `filter=` / `where=` / `q=` expression DSL: `column:value`, `column:>=value`, comma-joined clauses. A valid column returns 200 + `totalRows`; an invalid one returns 500 — that differential is a **column-existence oracle**.
+- Once a column is confirmed, the DSL is an **existence oracle** over fields the response masks: bisect a prefix (`email:>=mulzz`, `email:>=mulzzar`) and the row count tells you the next character. ~16 requests recover an email, ~11 a phone, a numeric bisect recovers `user_id`.
+- `page=-1` + `filter=id:>=40000,id:<=60000` windows the full table past a gRPC/response-size cap; walk the windows and dedupe by id.
+- Measure: rows advertised (`totalRows`) vs rows actually extracted, and how many of them carried unmasked sensitive fields.
+
 ### Phase 10: regression handoff
 
 - [ ] persist every confirmed finding as a replayable request (curl command or HAR artifact) so retests and the reporter can re-verify.

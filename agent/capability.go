@@ -85,7 +85,7 @@ func (t *ToolSet) recordCapability() actool.CoreTool {
 			"traffic_refs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "optional: proving traffic IDs"},
 			"close_reason": str("required when status=closed"),
 		}, "holder", "verb", "object", "evidence", "confidence"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Status       string            `json:"status"`
 				Holder       string            `json:"holder"`
@@ -128,7 +128,28 @@ func (t *ToolSet) recordCapability() actool.CoreTool {
 				}
 				validProving = append(validProving, pidv)
 			}
-			verified := len(validProving) > 0 || len(a.TrafficRefs) > 0
+			// traffic_refs count as proof only when the exchange actually exists in the
+			// live capture store; an unchecked id would let a fabricated ref mark a
+			// capability verified and release every lane gate waiting on it.
+			validTraffic := make([]string, 0, len(a.TrafficRefs))
+			for _, ref := range a.TrafficRefs {
+				ref = strings.TrimSpace(ref)
+				if ref == "" {
+					continue
+				}
+				if t.trafficProofChecker == nil {
+					return actool.Errorf("traffic_refs cannot be verified: no traffic capture is available. Record the capability with proving_ids, or enable traffic capture"), nil
+				}
+				ok, err := t.trafficProofChecker(ctx, ref)
+				if err != nil {
+					return actool.Errorf(fmt.Sprintf("traffic_ref %q lookup failed: %v", ref, err)), nil
+				}
+				if !ok {
+					return actool.Errorf(fmt.Sprintf("traffic_ref %q does not exist in the capture store; record the exchange id actually captured, or drop it", ref)), nil
+				}
+				validTraffic = append(validTraffic, ref)
+			}
+			verified := len(validProving) > 0 || len(validTraffic) > 0
 			if status != "held" {
 				verified = false
 			}
@@ -150,8 +171,8 @@ func (t *ToolSet) recordCapability() actool.CoreTool {
 			if len(validProving) > 0 {
 				p["proving_ids"] = validProving
 			}
-			if len(a.TrafficRefs) > 0 {
-				p["traffic_refs"] = a.TrafficRefs
+			if len(validTraffic) > 0 {
+				p["traffic_refs"] = validTraffic
 			}
 			anchors := pidList(a.AssetIDs)
 			id, err := t.ts.AddNode(db.KindFact, p, 0, "confirmed", "planner", anchors)

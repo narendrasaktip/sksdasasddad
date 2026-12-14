@@ -39,10 +39,16 @@ FROM llm_profile_health WHERE open_until IS NOT NULL AND open_until > now()`)
 }
 
 // SaveLLMHealth upserts one profile's circuit-breaker state.
+//
+// The INSERT is gated on the profile still existing. The write is async and
+// retried, so it can land after the profile row was deleted: a bare INSERT then
+// fails the FK (SQLSTATE 23503) and the retry loop re-queues it forever. Gating
+// turns that race into a no-op instead of an error.
 func (d *DB) SaveLLMHealth(h LLMHealth) error {
 	_, err := d.Exec(`
 INSERT INTO llm_profile_health(profile_id,fails,trips,open_until,last_error,last_at)
-VALUES ($1,$2,$3,$4,$5,now())
+SELECT $1,$2,$3,$4,$5,now()
+WHERE EXISTS (SELECT 1 FROM llm_profiles WHERE id=$1)
 ON CONFLICT (profile_id) DO UPDATE SET
   fails=EXCLUDED.fails, trips=EXCLUDED.trips, open_until=EXCLUDED.open_until,
   last_error=EXCLUDED.last_error, last_at=now()`,

@@ -51,7 +51,8 @@ type Profile struct {
 // MaxJitter caps the jitter of one send.
 const MaxJitter = 250 * time.Millisecond
 
-// Profiles are the values of ARTEX_NOISE_PROFILE besides off (the default).
+// Profiles are the values of ARTEX_NOISE_PROFILE besides off. The server default
+// is balanced (server/noise.go); off is what ProfileFromEnv returns when unset.
 var Profiles = map[string]Profile{
 	"quiet":      {Name: "quiet", RPS: 2, Burst: 4, MaxPerHost: 1, MaxGlobal: 8, Jitter: 0.5, CacheTTL: time.Minute, MaxRetries: 3, BaseDelay: 2 * time.Second, MaxDelay: time.Minute},
 	"balanced":   {Name: "balanced", RPS: 5, Burst: 10, MaxPerHost: 2, MaxGlobal: 16, Jitter: 0.2, CacheTTL: 30 * time.Second, MaxRetries: 3, BaseDelay: time.Second, MaxDelay: 30 * time.Second},
