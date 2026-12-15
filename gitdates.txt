@@ -1,0 +1,8 @@
+=== scheduler.go last commit:
+3ad9b563 2026-12-07 15:59:30 +0700 Reap idle conversation sandboxes; free image refs before the build prune
+=== reap function added in:
+3ad9b563 2026-12-07 15:59:30 +0700 Reap idle conversation sandboxes; free image refs before the build prune
+=== pruneOrphanNetworks added in:
+3ef6f111 2026-12-07 12:00:18 +0700 sandbox: stop leaking task networks, stop recreating the proxy on DNS churn
+=== HEAD:
+b048c18a 2026-12-07 19:59:55 +0700 feat(llm): per-slot worker LLM pinning with three modes

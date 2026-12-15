@@ -121,8 +121,9 @@ type Server struct {
 	// immediately, so a page reload / proxy timeout can't abort a live run. This
 	// map serializes turns per task — one main-agent run at a time per task, so
 	// concurrent messages don't corrupt the shared exp<id>-main transcript.
-	chatMu   sync.Mutex
-	chatBusy map[string]bool
+	chatMu    sync.Mutex
+	chatBusy  map[string]bool
+	chatQueue map[string][]taskChatTurn
 	// chatCancel holds the cancel func for each in-flight conversation run (keyed by
 	// convBusyKey), so a manual stop can abort JUST that session's agent run. Set/
 	// cleared alongside chatBusy under chatMu. Aborting a run does NOT touch the P3
@@ -215,6 +216,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, jwtKey: key, chatBusy: map[string]bool{},
+		chatQueue:  map[string][]taskChatTurn{},
 		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
@@ -4682,9 +4684,14 @@ func (s *Server) startTaskChat(t *Task, turn taskChatTurn) (mode, reply string, 
 		s.chatMu.Unlock()
 		return "", "", errTaskChatDeleting
 	}
+	// FIFO: a second human turn arriving while the main-agent is busy is queued, not
+	// rejected. finishTaskChat drains one queued turn per completed turn, preserving
+	// message order and surviving page reloads (the transcript already shows the
+	// queued turn as a persisted human activity before the agent picks it up).
 	if s.chatBusy[t.ID] {
+		s.chatQueue[t.ID] = append(s.chatQueue[t.ID], turn)
 		s.chatMu.Unlock()
-		return "", "", errTaskChatBusy
+		return "queued", "", nil
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	ctx = intercept.WithReviewContext(ctx, "", intercept.ReviewBackground{Source: intercept.BackgroundUserMessage, Text: turn.Message})
@@ -4791,7 +4798,22 @@ func (s *Server) finishTaskChat(taskID string, cancel context.CancelCauseFunc) {
 	s.chatMu.Lock()
 	delete(s.chatBusy, taskID)
 	delete(s.chatCancel, taskID)
+	// Drain the FIFO queue: process the next queued turn, preserving message order.
+	next := s.chatQueue[taskID]
+	if len(next) > 0 {
+		s.chatQueue[taskID] = next[1:]
+	}
 	s.chatMu.Unlock()
+	if len(next) > 0 {
+		// Defer processing the next turn so this turn's defer chain unwinds first.
+		go func() {
+			t := s.m.ResolveTask(taskID)
+			if t == nil {
+				return
+			}
+			s.startTaskChat(t, next[0])
+		}()
+	}
 }
 
 // taskChatStatus reports the authoritative state of the task's main-agent turn.
@@ -4805,8 +4827,9 @@ func (s *Server) taskChatStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.chatMu.Lock()
 	running := s.chatBusy[t.ID]
+	queued := len(s.chatQueue[t.ID])
 	s.chatMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]bool{"running": running})
+	writeJSON(w, http.StatusOK, map[string]any{"running": running, "queued": queued})
 }
 
 // stopChat aborts the in-flight main-agent turn for a task (manual stop button).
@@ -4819,6 +4842,19 @@ func (s *Server) stopChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.cancelTaskChat(t.ID, agent.AbortChatStoppedByUser) {
+		// No in-flight turn, but a queued turn may be waiting. Drain it so the
+		// user's next message is not silently discarded when the stop lands first.
+		s.chatMu.Lock()
+		next := s.chatQueue[t.ID]
+		if len(next) > 0 {
+			s.chatQueue[t.ID] = next[1:]
+			go func() {
+				if tt := s.m.ResolveTask(t.ID); tt != nil {
+					s.startTaskChat(tt, next[0])
+				}
+			}()
+		}
+		s.chatMu.Unlock()
 		writeJSON(w, 200, map[string]any{"status": "idle"})
 		return
 	}

@@ -153,12 +153,16 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 	if conv {
 		// A conversation's approved targets are its pins; the host is allowed by
 		// name and the addresses shown at approval time by CIDR.
-		if rows, err := pg.Query(`SELECT host, array_to_json(pinned_ips)::text FROM target_pins
-WHERE conversation_id=$1 AND status='active'`, strings.TrimPrefix(taskID, "conv-")); err == nil {
+		convID := strings.TrimPrefix(taskID, "conv-")
+		var convTaskIDs []int64
+		convTaskSeen := map[int64]bool{}
+		if rows, err := pg.Query(`SELECT host, array_to_json(pinned_ips)::text, COALESCE(task_id,0) FROM target_pins
+WHERE conversation_id=$1 AND status='active'`, convID); err == nil {
 			defer rows.Close()
 			for rows.Next() {
 				var host, ips string
-				if rows.Scan(&host, &ips) != nil {
+				var taskID int64
+				if rows.Scan(&host, &ips, &taskID) != nil {
 					continue
 				}
 				addDom(host)
@@ -168,7 +172,17 @@ WHERE conversation_id=$1 AND status='active'`, strings.TrimPrefix(taskID, "conv-
 						addCIDR(ip)
 					}
 				}
+				if taskID > 0 && !convTaskSeen[taskID] {
+					convTaskSeen[taskID] = true
+					convTaskIDs = append(convTaskIDs, taskID)
+				}
 			}
+		}
+		// Inherit the owning task's operator-approved scope so a task-bound
+		// conversation's egress proxy is not deny-all when the operator
+		// approved targets at the task level but no conv-level pins exist.
+		for _, tid := range convTaskIDs {
+			applyTaskScope(pg, tid, addDom, addCIDR)
 		}
 		return info
 	}
@@ -176,6 +190,27 @@ WHERE conversation_id=$1 AND status='active'`, strings.TrimPrefix(taskID, "conv-
 	if err != nil || tid <= 0 {
 		return info
 	}
+	applyTaskScope(pg, tid, addDom, addCIDR)
+	// Pin the scope domains' current addresses into the CIDR list. The policy
+	// already lets a domain resolve to any public IP, but a tool that is handed a
+	// literal IP URL (httpx -u, curl, a planner note) is checked against CIDRs
+	// only and gets denied. Resolving here closes that gap at task start.
+	//
+	// Kept in a separate field: these addresses change between lookups, so the
+	// runner must not hash them into the scope fingerprint (that recreated the
+	// egress proxy on nearly every Exec).
+	//
+	// Done before the tool hosts are appended: resolveScopeCIDRs caps at 16
+	// lookups, and the real target must not be pushed out by pypi/github.
+	info.ScopeResolvedCIDRs = resolveScopeCIDRs(info.ScopeDomains)
+	return info
+}
+
+// applyTaskScope loads a task's operator-approved task_scope rows plus frozen
+// company-grant and intercept-rule entries into the caller's addDom/addCIDR
+// closures. Used both by the task path and by conversations that pin targets
+// belonging to a task.
+func applyTaskScope(pg *db.DB, tid int64, addDom func(string), addCIDR func(string)) {
 	var companyIDs []int64
 	seenComp := map[int64]bool{}
 	if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
@@ -237,19 +272,6 @@ WHERE conversation_id=$1 AND status='active'`, strings.TrimPrefix(taskID, "conv-
 			}
 		}
 	}
-	// Pin the scope domains' current addresses into the CIDR list. The policy
-	// already lets a domain resolve to any public IP, but a tool that is handed a
-	// literal IP URL (httpx -u, curl, a planner note) is checked against CIDRs
-	// only and gets denied. Resolving here closes that gap at task start.
-	//
-	// Kept in a separate field: these addresses change between lookups, so the
-	// runner must not hash them into the scope fingerprint (that recreated the
-	// egress proxy on nearly every Exec).
-	//
-	// Done before the tool hosts are appended: resolveScopeCIDRs caps at 16
-	// lookups, and the real target must not be pushed out by pypi/github.
-	info.ScopeResolvedCIDRs = resolveScopeCIDRs(info.ScopeDomains)
-	return info
 }
 
 // resolveScopeCIDRs resolves scope domains to /32 (or /128) prefixes, bounded so

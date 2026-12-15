@@ -94,10 +94,12 @@ func IsTerminal(status string) bool {
 // CreateTask creates an exploration + task in one transaction and returns the task.
 // timeoutSeconds is the task-level wall-clock budget (0 = no limit); deadline_at is
 // stamped later at first real run (see engine), not here.
-// MinPlanHeartbeatSeconds is the floor of the planner heartbeat interval = default = 10min.
-// Anything below it (including a missing 0 / negative / misconfigured small value) is
-// raised to 10min, to avoid hammering the planner.
-const MinPlanHeartbeatSeconds = 600
+// MinPlanHeartbeatSeconds is the floor of the planner heartbeat interval = 60s.
+// Interactive (chat-driven) tasks need a short heartbeat so human follow-ups are
+// picked up promptly; autonomous long-running tasks still set their own larger value
+// via PlanHeartbeatSeconds at creation time. 60s avoids hammering the planner while
+// keeping the interactive round-trip under a minute.
+const MinPlanHeartbeatSeconds = 60
 
 // MaxTaskSourceCount bounds the amount of live inherited context one task can
 // pull into every planner/main-agent prompt. Inheritance is intentionally direct

@@ -87,7 +87,18 @@ type capabilityKey struct {
 // Unverified capabilities are deliberately absent: a claimed foothold with no
 // proving finding/fact/traffic reference must not release downstream work.
 func (s *ExplorationStore) heldCapabilities() ([]capabilityKey, error) {
-	nodes, err := s.ListByKind(KindFact, 2000)
+	// Query capabilities only: a fact payload is a capability iff its JSON has
+	// "subtype":"capability" at the top level. Filtering in SQL keeps the
+	// result set bounded, so the gate never silently drops a held capability
+	// just because the task accumulated many ordinary fact nodes.
+	rows, err := s.db.Query(`SELECT `+nodeCols+` FROM exploration_nodes
+		WHERE exploration_id=$1 AND kind=$2 AND payload::text LIKE '%' || $3 || '%'`,
+		s.expID, KindFact, `%"subtype":"capability"%`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	nodes, err := scanNodes(rows)
 	if err != nil {
 		return nil, err
 	}

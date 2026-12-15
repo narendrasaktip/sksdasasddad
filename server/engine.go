@@ -1202,18 +1202,46 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// the user injected directly via the main agent. Whether to end is decided by the
 		// frontier instead: open/running intents remain → stay running and wait silently; intents all drained → land in done. The whole branch is pure Go, triggers no LLM calls, and writes no planning-round marker.
 		if open, err := t.Store.HasOpenGoal(); err == nil && !open {
-			t.drainTriggers() // discard accumulated done/finding triggers to avoid unbounded growth in long goalless sessions
-			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
-				// Frontier drained and no running intents → settle. Use the Guarded variant for
-				// the CAS, to avoid stepping on concurrent pause/delete/timeout-settlement state transitions.
-				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done", ""); err != nil {
-					log.Printf("[goalless] task %s failed to settle into done: %v", t.ID, err)
-				} else if won {
-					e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-						Summary: "All goals have been met, the direct-injected intents have finished executing, and the task is over"})
+			// A goal-adding trigger (set_goals / goal_edited) may have landed since the
+			// last open-goal read: the goal node is committed but HasOpenGoal was captured
+			// before it. Honor it — re-check the frontier and run a planning round instead
+			// of settling a task the operator just gave new work. Only discard done/finding
+			// triggers when no goal trigger is present, to avoid unbounded growth.
+			triggers := t.drainTriggers()
+			goalTrigger := false
+			for _, tv := range triggers {
+				if tv.Kind == "goal" || tv.Kind == "goal_edited" {
+					goalTrigger = true
+					break
 				}
 			}
-			return // the goalless branch never enters planner.Plan
+			reopen, rerr := t.Store.HasOpenGoal()
+			if goalTrigger || (rerr == nil && reopen) {
+				// New goal visible: fall through to a planning round so it gets spelled
+				// out. Re-push the drained non-goal triggers so worker-done events are
+				// not lost between the drain and the next round.
+				t.trigMu.Lock()
+				for _, tv := range triggers {
+					if tv.Kind != "goal" && tv.Kind != "goal_edited" {
+						t.pendingTriggers = append(t.pendingTriggers, tv)
+					}
+				}
+				t.trigMu.Unlock()
+				e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
+					Summary: "Goal added while goalless: planning round dispatched"})
+				// fall through to the planning round below
+			} else {
+				// No goal trigger and frontier still empty: discard and settle.
+				if active, aerr := t.Store.HasActiveIntent(); aerr == nil && !active {
+					if won, cerr := e.m.SetTaskStatusGuarded(t.ID, "done", ""); cerr != nil {
+						log.Printf("[goalless] task %s failed to settle into done: %v", t.ID, cerr)
+					} else if won {
+						e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
+							Summary: "All goals have been met, the direct-injected intents have finished executing, and the task is over"})
+					}
+				}
+				return // the goalless branch never enters planner.Plan
+			}
 		}
 		// Run budget (off by default): no worker affordable any more → the forced
 		// wrap-up (once) instead of a normal round.
