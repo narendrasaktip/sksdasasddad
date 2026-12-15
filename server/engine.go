@@ -1891,10 +1891,14 @@ func (e *Engine) claimNext(t *Task, name string) (*db.Node, string) {
 		// must never reach a worker. Blocking it here (before the claim) keeps the
 		// frontier honest — the planner sees a blocked intent with a reason it can
 		// plan against, instead of a worker spending a run to discover the same.
-		if ok, reason, err := t.Store.IntentLaneGate(in); err == nil && !ok {
-			if err := t.Store.SetIntentBlockedReason(in.ID, reason); err == nil {
+		if ok, reason, err := t.Store.IntentLaneGate(in); err != nil {
+			log.Printf("[worker %s] task %s intent #%d lane gate check failed: %v (allowing claim)", name, t.ID, in.ID, err)
+		} else if !ok {
+			if perr := t.Store.SetIntentBlockedReason(in.ID, reason); perr == nil {
 				log.Printf("[worker %s] task %s intent #%d held by lane gate: %s", name, t.ID, in.ID, reason)
 				continue
+			} else {
+				log.Printf("[worker %s] task %s intent #%d lane gate blocked (%s) but persist failed: %v (allowing claim)", name, t.ID, in.ID, reason, perr)
 			}
 		}
 		if token, _ := t.Store.ClaimIntentToken(in.ID, name); token != "" {
