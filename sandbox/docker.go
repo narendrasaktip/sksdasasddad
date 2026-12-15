@@ -262,6 +262,12 @@ func (b *DockerBackend) pruneOrphanNetworks(ctx context.Context) {
 		if n.Labels[LabelManagedBy] != ManagedByRunner {
 			continue
 		}
+		// Shared, task-agnostic networks carry no artex.task label (egress-net).
+		// They are never orphans; pruning one leaves every in-flight task unable
+		// to reach the upstream pool and fails on the next ensureTask.
+		if n.Labels[LabelTask] == "" {
+			continue
+		}
 		if _, ok := live[n.Labels[LabelTask]]; ok {
 			continue
 		}
