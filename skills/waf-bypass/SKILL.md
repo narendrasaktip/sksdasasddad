@@ -126,6 +126,12 @@ python3 skills/waf-bypass/scripts/http_client.py --url https://target/path   --i
 ```
 It uses curl_cffi (browser TLS/HTTP2), keeps a persistent cookie jar (cf_clearance/session), honours Retry-After on 403/429/503 with exponential backoff + jitter, and can rotate X-Forwarded-For per attempt. Body → stdout, status log → stderr. Exit 0 response, 1 still blocked, 2 transport error.
 
+## Stop conditions (don't burn the ladder)
+
+- **Identical response across encodings** (same status + same body hash/Content-Length for 5 variants) → the gate is pre-body/pre-routing (e.g. a global guard or WAF rule before parsing). The mutation ladder cannot change it: record a negative fact and change surface/route, not another 20 payloads.
+- **HTTP 401/403 body identical for every header-trust variant** (`X-Forwarded-For`, `X-Original-URL`, `X-Rewrite-URL`) → auth guard runs before routing; no header passes.
+- **Challenge/CAPTCHA page on every request** (`cf-chl`, reCAPTCHA middleware) → stop payload probing; switch to `captcha-challenge` / `cloudflare-clearance` path.
+
 ## Phase 3: encoding and syntax mutation
 
 Only after the fingerprint names the rule class. Each line is one hypothesis; keep the ones that return 200 with the payload reflected or executed.

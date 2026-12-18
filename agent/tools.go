@@ -2055,6 +2055,24 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				}
 			}
 		}
+		// Auto-bind: reproduction steps resolved to real traffic exchanges become
+		// traffic_refs when the caller supplied none — otherwise the finding stays
+		// "no bound traffic evidence" (unverified) even though its steps cite the
+		// exact captured exchanges.
+		if len(refs) == 0 && len(repro) > 2 {
+			var rr struct {
+				Steps []struct {
+					ExchangeID string `json:"exchange_id"`
+				} `json:"steps"`
+			}
+			if json.Unmarshal(repro, &rr) == nil {
+				for i, st := range rr.Steps {
+					if st.ExchangeID != "" {
+						refs = append(refs, db.TrafficRef{TrafficID: st.ExchangeID, Role: "proof", Note: fmt.Sprintf("auto-bound from reproduction step %d", i+1)})
+					}
+				}
+			}
+		}
 		// Quality gate: a high/critical worker finding must carry reproducible
 		// proof — structured reproduction or at least one bound traffic_ref.
 		// A bare summary/evidence string from a cheap model is not enough for the

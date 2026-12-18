@@ -148,7 +148,7 @@ curl -s "$BASE/api/v1/transactions/<any>/status" | jq -r '.data.provider_ref // 
 
 Once the broker host is known, walk it as its own target, not as a sub-path of the store:
 
-1. **Unauthenticated debug/audit routes.** `/v1/audit-trail`, `/v1/audit-trail/ui`, `/debug`, `/logs`, `/v1/requests` — a broker that logs every merchant call often serves that log with no auth. The log contains live invoice codes, `ref_id`s, customer PII, and the merchant's running deposit balance. This is the highest-yield single request against a broker.
+1. **Unauthenticated debug/audit routes.** `/v1/audit-trail`, `/v1/audit-trail/ui`, `/debug`, `/logs`, `/v1/requests` — a broker that logs every merchant call often serves that log with no auth. The log contains live invoice codes, `ref_id`s, customer PII, and the merchant's running deposit balance. This is the highest-yield single request against a broker. The endpoint is usually a rolling window (a `limit` cap and `page`/`offset` ignored); poll it with `invoice_watch.py --url ... --id-field id --extract 'BTK\d{6}[A-Z0-9]{6}'` to accumulate new invoice codes/serials over time without hammering (1 request per interval).
 2. **Placeholder API keys.** Try the literal strings `bearer`, `Bearer`, `test`, `sandbox`, `demo`, `apikey`, `key`, `secret`, `changeme`, and the merchant's own name in lower/upper case. A broker that ships a documented sample key and never rotates it accepts `bearer` as a real credential. Measure it: N key values tried, M accepted.
 3. **Signing oracle.** If the broker exposes `POST /v1/create-signature`, `/sign`, `/hmac`, or returns `expected_signature` in a 401 body, it will sign any endpoint+body for you. That is a full authentication bypass on the merchant API — no secret needed. Mint a signature, call a read route, and show real data (balance, price list) in the response.
 4. **App binding is not auth.** `X-App: <merchant>` may be enforced (`APP_MISMATCH` on a wrong value) while the key is still a placeholder. App binding tells you *which* merchant to name; it does not stop you.
@@ -302,6 +302,15 @@ record_capability status=held verified=true verb="deliver" object="code"
 
 That capability is what releases the *next* lane intent (mass enumeration of 2b.5 across all ids, or a second-account IDOR on the same endpoint). Without it the next intent stays blocked by the lane gate, which is the intended behaviour.
 
+### 2a.2 Supplier / B2B sibling plane
+
+The broker's own upstream and B2B hosts sit on sibling subdomains (`api-bisnis`, `api-staging-bisnis`, `api-aggregate`, `api-gateway`, `gwlite.*`, `gateway.*`) — harvest them from the storefront JS, `provider_ref` prefixes, `x-powered-by`/`server` headers and the broker's `/health`. Treat each as its own target: unauthenticated audit-trail/debug/log routes, placeholder `X-App`/`X-Key`/`Bearer` keys, signing oracle, balance/price/ledger endpoints, and status-by-ref endpoints (`/v1/order/{code}`, `/api/v1/transactions/{code}/status`, `/ledger/{ref_id}`) that return SN + customer PII.
+
+Stop conditions (record a negative fact and move on):
+- A guard returns the **same 401/403 body byte-for-byte** across the whole header-trust ladder (`X-Forwarded-For`, `X-Original-URL`, `X-Rewrite-URL`, proxy headers) → the guard runs before routing; no header will pass. Do not burn the budget on 20 variants (5 is enough).
+- Every encoding/impersonation gives the **same 406/403 challenge body** (CAPTCHA/anti-bot gate is pre-body) → the surface is closed at the edge; switch to business-logic abuse of authenticated/known endpoints or another surface.
+- A callback path is **404 with no client-side secret anywhere** (merchantKey never generated) → dead by design; do not chase secret guessing.
+
 ## Phase 3 — Invoice lifecycle abuse
 
 The callback is one door; the invoice state machine is another.
@@ -356,6 +365,15 @@ Record: invoice id, order id, amount, balance before/after, gateway status vs ap
 | Digiflazz | `X-Hub-Signature: sha1=hex(HMAC-SHA1(raw_body, secret))` | `sign = md5(username+apiKey+"deposit")` | replay, status trusted from body |
 
 When the row says "derive", `pgsig.py identify` against one captured callback settles it in a single run — do not read the docs and hope.
+
+## Remediation parity / re-test after target changes
+
+Targets get patched mid-engagement (watch body sizes/md5 of key routes, route status 200→404, new headers/errors like `UNAUTHORIZED_ADMIN`, product delisting, gateway restarts). A change is **remediation, not a failed finding** — keep historical evidence and re-test every surface:
+
+- Patch often touches one view: if the HTML invoice strips the SN, re-test the API, SSR `__NEXT_DATA__`, `/_next/data/*.json`, PDF export and mobile/legacy endpoints — the API is what usually stays open.
+- Re-run the same request after the change and record old vs new response; a test that was true before remediation is still a valid finding with timestamp.
+- Check whether only the surface was patched vs the root: if the leaked key still reads balance after the oracle endpoint is closed, the key was never rotated — that is its own finding.
+- Re-check after a few hours; remediation can be partial or rolled back.
 
 ## Worker checklist
 

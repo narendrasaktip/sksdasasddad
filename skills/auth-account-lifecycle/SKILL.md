@@ -36,6 +36,12 @@ The full surface to enumerate before touching anything:
 | Social | `/oauth/*`, `/callback` | state, nonce, redirect_uri |
 | Delete | `/account/delete` | re-auth requirement |
 
+## Existence oracle & throttle-key quirks
+
+- Login/register often differ only in the **message** for an unknown identifier vs a wrong password (e.g. HTTP 422 "account not found" vs "wrong password") — read the raw body, not the status code; it enumerates valid accounts/staff and is the first step to password spraying or admin discovery.
+- Throttling is frequently keyed on the **raw identifier string**: ` User@x.com`, uppercase, trailing space can reset the counter. Test 2-3 reformats of the same identifier against the limit; if the counter resets, that is a bypass measurement (document requests/attempts).
+- An existence oracle is not a finding alone; chain it into credential attack, takeover, or mass PII disclosure before reporting.
+
 ## Phase 2 — CAPTCHA assessment
 
 The question is never "is there a captcha" — it is **where the verification happens**.
