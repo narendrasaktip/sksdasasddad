@@ -59,7 +59,18 @@ Compare each response against the protected action's success signal (status/body
 
 ### External solver services (only when authorized and necessary)
 
-If a real challenge cannot be bypassed and the engagement permits it, an operator-approved captcha-solving API (2Captcha/CapSolver) can be used by the operator out-of-band; never embed API keys in target requests and never send the service a target URL that leaks engagement data. Prefer the shared-browser + `ask_operator` path before any paid solver.
+If a real challenge cannot be bypassed and the engagement permits a paid solver, the operator sets the key out of band in the worker environment (never in a target request, never in the repo):
+
+```bash
+export CAPTCHA_SOLVER_API_KEY=...          # operator-provided
+export CAPTCHA_SOLVER_PROVIDER=2captcha    # or capsolver
+python3 skills/captcha-challenge/scripts/captcha_solver.py --type recaptcha-v2 \
+  --url https://target/login --sitekey 6Lc...
+# types: recaptcha-v2 | recaptcha-v3 (--action) | turnstile | hcaptcha | image (--image file)
+# prints {"token":"..."} — submit it in the real request via http_client.py
+```
+
+Rules: prefer `captcha_bypass.py` and shared-browser + `ask_operator` first; the solver is a fallback, costs money, and the key is sent only to the solver service. Never embed keys or engagement URLs in places that leak to third parties without operator approval.
 
 ## Phase 3: human-assisted solve via the shared browser
 
