@@ -1066,6 +1066,22 @@ export const api = {
   settings: () => get<Settings>(`/settings`),
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
+  stealthStatus: () =>
+    get<{
+      enabled: boolean;
+      egress_proxy_set: boolean;
+      noise_profile: string;
+      rule: string;
+      warnings: string[];
+    }>(`/stealth`),
+  setStealth: (enabled: boolean) =>
+    put<{
+      enabled: boolean;
+      egress_proxy_set: boolean;
+      noise_profile: string;
+      rule: string;
+      warnings: string[];
+    }>(`/stealth`, { enabled }),
   // Dial every pasted global proxy and report per-entry success.
   testGlobalProxy: (patch: { global_proxy?: string }) =>
     post<{

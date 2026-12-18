@@ -358,7 +358,7 @@ func (w *work) exec(a *compiledAction) string {
 		var next []string
 		switch a.typ {
 		case ActionSetHeader:
-			next = []string{a.value}
+			next = []string{ExpandStealthValue(a.value)}
 		case ActionReplaceHeader:
 			for _, v := range old {
 				out, ok := expandReplace(a.re, []byte(v), a.value)

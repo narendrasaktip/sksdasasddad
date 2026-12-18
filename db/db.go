@@ -480,6 +480,7 @@ var builtinSkillVisibility = map[string][]string{
 	"container-security-testing":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"cloud-security-audit":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"vulnerability-assessment":    {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"stealth":                     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"ssrf":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"deserialization":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"cloud-k8s":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
