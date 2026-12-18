@@ -344,8 +344,7 @@ wait_health() {
   return 1
 }
 
-for _ in {1..1}; do
-  if wait_health; then
+if wait_health; then
     if ((!IP_MODE)); then
       systemctl enable --now caddy
       systemctl reload caddy
@@ -381,9 +380,7 @@ for _ in {1..1}; do
     fi
     echo "Status: cd ${APP_DIR} && docker compose ps"
     exit 0
-  fi
-  sleep 2
-done
+fi
 
 echo 'ARTEX did not become healthy. Inspect: cd /opt/artex && docker compose logs --tail=200 artex' >&2
 exit 1
