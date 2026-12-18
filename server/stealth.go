@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/egress"
@@ -108,6 +109,25 @@ func (s *Server) applyStealthSetting(on, force bool) error {
 	if s.m == nil || s.m.pg == nil {
 		return nil
 	}
+	if on && s.m.GlobalProxy() == "" {
+		// Auto-route: adopt an upstream egress proxy already present in the
+		// server environment (HTTPS_PROXY / ALL_PROXY etc.) so stealth can be
+		// enabled without an extra manual paste when the host is proxied.
+		for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+			if v := os.Getenv(k); v != "" {
+				if err := s.m.SetGlobalProxy(v); err == nil {
+					s.cfgMu.Lock()
+					cfg, llmOn := s.llmCfg, s.llmOn
+					s.cfgMu.Unlock()
+					if llmOn {
+						_ = s.applyLLM(cfg)
+					}
+					log.Printf("[stealth] adopted egress proxy from %s", k)
+				}
+				break
+			}
+		}
+	}
 	if on && !force && s.m.GlobalProxy() == "" {
 		return stealthNeedsProxyError{}
 	}
@@ -118,6 +138,9 @@ func (s *Server) applyStealthSetting(on, force bool) error {
 		log.Printf("[stealth] rule toggle failed: %v", err)
 	}
 	s.m.reloadRewriteRules()
+	if s.browser != nil && s.browser.Running() {
+		s.browser.Stop() // relaunch picks up the stealth UA/window args
+	}
 	if on {
 		if cur := egress.CurrentProfile().Name; cur != "quiet" {
 			_ = s.m.pg.SetSetting(settingStealthPrevNoise, cur)

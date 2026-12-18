@@ -313,6 +313,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 				ProfileDir:          filepath.Join(m.dir, sharedBrowserProfileDir),
 				Priv:                s.execPriv,
 				OperatorLockTimeout: s.sharedBrowserLockTimeout,
+				StealthEnabled: func() bool {
+					return m.pg != nil && m.pg.GetBool(settingStealthMode, false)
+				},
 			})
 		}
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browser) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset

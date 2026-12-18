@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Autumn-27/artex/traffic/rewrite"
 )
 
 // The shared browser.
@@ -79,6 +81,9 @@ type sharedBrowserConfig struct {
 	OperatorLockTimeout time.Duration
 	// Now overrides the clock in tests; nil uses time.Now.
 	Now func() time.Time
+	// StealthEnabled, when true, launches Chromium with a session-pinned
+	// browser User-Agent and browser-realistic window/locale flags (stealth mode).
+	StealthEnabled func() bool
 }
 
 // sbPage is one open tab as the server tracks it.
@@ -302,7 +307,14 @@ func findChromium() (string, error) {
 //     SPKI pin (--ignore-certificate-errors-spki-list) when caSPKI is non-empty.
 //   - Never passes anti-bot stealth flags (--disable-blink-features=AutomationControlled
 //     or --user-agent HeadlessChrome rewriting).
-func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string) []string {
+//
+// stealthBrowserOpts carries the optional stealth launch overrides. Zero value
+// keeps the hardened default launch (no UA override, no anti-bot flags).
+type stealthBrowserOpts struct {
+	UserAgent string
+}
+
+func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string, stealth ...stealthBrowserOpts) []string {
 	args := []string{
 		"--headless=new", // a container has no display; the live view uses screencasts
 	}
@@ -322,6 +334,17 @@ func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string) []string {
 		"--disable-dev-shm-usage",
 		fmt.Sprintf("--window-size=%d,%d", sharedBrowserWidth, sharedBrowserHeight),
 	)
+	if len(stealth) > 0 && stealth[0].UserAgent != "" {
+		// Stealth mode: desktop UA + browser-realistic window/locale and hide
+		// the automation signal. Only ever emitted when stealth is on.
+		args = append(args,
+			"--user-agent="+stealth[0].UserAgent,
+			"--window-size=1366,768",
+			"--lang=en-US",
+			"--accept-lang=en-US,en",
+			"--disable-blink-features=AutomationControlled",
+		)
+	}
 	if goos == "linux" {
 		// The image has no setuid sandbox helper and no user namespaces for the
 		// executor; Playwright's own launches pass the same flag.
@@ -418,7 +441,11 @@ func (b *sharedBrowser) launch(ctx context.Context, scope, proxy, caSPKI string)
 		return fmt.Errorf("browser profile: %w", err)
 	}
 
-	args := sharedBrowserArgs(profileDir, proxy, caSPKI, runtime.GOOS)
+	var opts []stealthBrowserOpts
+	if b.cfg.StealthEnabled != nil && b.cfg.StealthEnabled() {
+		opts = append(opts, stealthBrowserOpts{UserAgent: rewrite.UAForSession(scope)})
+	}
+	args := sharedBrowserArgs(profileDir, proxy, caSPKI, runtime.GOOS, opts...)
 	cmd := exec.Command(exe, args...)
 	cmd.Env = agentProcessEnv(b.cfg.Priv)
 	applyExecCredential(cmd, b.cfg.Priv) // after Env: runs as the executor, HOME in its home
