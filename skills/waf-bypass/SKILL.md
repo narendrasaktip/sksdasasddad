@@ -21,6 +21,8 @@ wafw00f -a https://target.tld          # device + vendor, all signatures
 curl -sI https://target.tld | head -30 # server, cf-ray, x-sucuri, x-akamai
 ```
 
+If the device is a firewall/appliance with a versioned management UI (FortiGate/FortiWeb, F5 BIG-IP, Citrix ADC, Palo Alto, pfSense...), also invoke `firewall-cve`: fingerprint the version and check its CVE/exploit path — one fingerprint, two paths (device CVE vs payload bypass). Cloudflare edge is not a versioned host appliance; use its bypass/clearance path instead.
+
 Read the block page itself: vendor string, ray ID, error code, cookie name. A 403 with `cf-ray` is Cloudflare; `x-sucuri-id` is Sucuri; `Reference #18.` is Akamai. Note the exact rule that fired — SQL keyword, XSS tag, path traversal, or a generic anomaly score.
 
 ## Phase 2a: find the origin behind the CDN
