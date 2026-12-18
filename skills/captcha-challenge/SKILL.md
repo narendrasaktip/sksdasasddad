@@ -32,6 +32,35 @@ Companion to `cloudflare-clearance`, `auth-account-lifecycle` and `wf-bypass`. A
 - Test OTP: reuse the same code, replay after expiry, try another user's OTP, check whether the OTP is bound to session/user, brute force bounded 4-6 digit if no rate limit (see `ratelimit-bypass`)
 - Check the verify endpoint itself (`/verify`, `/api/captcha/verify`) for missing auth / token reuse / response tampering (`success:true` injection)
 
+### Automated bypass probe (no solver)
+
+`skills/captcha-challenge/scripts/captcha_bypass.py` sends the same protected request with the token variant-by-variant and prints each response side by side: omitted, empty, null, random, replayed. Use it first — cheaper and proves the bypass without any solving.
+
+```bash
+python3 skills/captcha-challenge/scripts/captcha_bypass.py --url https://target/api/action \
+  --body '{"user":"test","g-recaptcha-response":"{token}","amount":1}' \
+  --token-field g-recaptcha-response --mode suite --cookie-jar /workspace/cookies.json
+# replay a real token (captured from a solved session / network):
+#   --mode replay --token '<the token>'
+```
+
+Compare each response against the protected action's success signal (status/body/new data). A 200 with a real state change on `omit`/empty/random means the server never verified the token.
+
+### Deep verification bypass checks (no image solving)
+
+- **Alternate endpoints**: mobile/GraphQL/legacy `/v1` endpoint that accepts the same action without the challenge field; API used by the web app before CAPTCHA was added.
+- **Vendor test keys**: a page configured with Google's reCAPTCHA test site key / test secret always passes — confirm with the site key visible in the page source and a known test token flow.
+- **Server verification gap**: the app sends the token to the vendor from the browser and trusts the client's `success:true` / does not call `siteverify` server-side; tamper a request (e.g. `success:true` in the verify call body, or skip the verify call and call the action).
+- **Token class/scope confusion**: token minted for site A accepted by site B; token for a different action/sitekey accepted (the verify call passes a wrong secret/empty secret).
+- **Race/double spend**: send the same token concurrently (single-packet/last-byte sync — see `race-conditions`); check if one-time tokens are consumed atomically.
+- **Bound-identity checks**: token bound to IP/UA/session? replay from another session/cookie; if accepted, that is a token-theft amplification.
+- **OTP specifics**: `0`/`null`, length mismatch, leading zeros, sending the OTP request twice (last code wins), verifying another user's code, resetting the OTP state with a new `request-otp` call.
+- **Client-side widget only**: the action request has no token field at all — only the UI blocks the button; call the API directly (already covered by the probe).
+
+### External solver services (only when authorized and necessary)
+
+If a real challenge cannot be bypassed and the engagement permits it, an operator-approved captcha-solving API (2Captcha/CapSolver) can be used by the operator out-of-band; never embed API keys in target requests and never send the service a target URL that leaks engagement data. Prefer the shared-browser + `ask_operator` path before any paid solver.
+
 ## Phase 3: human-assisted solve via the shared browser
 
 - Open the flow in the shared browser (playwright-cli / browser MCP) through the task's egress proxy.
