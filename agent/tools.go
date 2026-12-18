@@ -425,6 +425,29 @@ func pidList(raw []json.RawMessage) []int64 {
 	return out
 }
 
+// runningIntentLane returns the lane of the intent this worker is running, or
+// "" when unknown/not a worker run. Used for soft phase checks on findings.
+func (t *ToolSet) runningIntentLane() string {
+	if t.ts == nil {
+		return ""
+	}
+	id := t.runningIntent()
+	if id <= 0 {
+		return ""
+	}
+	n, err := t.ts.GetNode(id)
+	if err != nil || n == nil {
+		return ""
+	}
+	var p struct {
+		Lane string `json:"lane"`
+	}
+	if json.Unmarshal(n.Payload, &p) != nil {
+		return ""
+	}
+	return strings.TrimSpace(p.Lane)
+}
+
 // isWorkerRun reports whether this ToolSet serves a work agent run (engine
 // names them work#N) rather than the planner or a chat/orchestration agent.
 func isWorkerRun(worker string) bool {
@@ -1880,6 +1903,22 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 		})
 }
 
+// finishWork is the worker's run-termination signal. It ends only the current
+// work run: task completion is judged by the planner (goal_met), so this tool
+// never touches goal state. The harness ends the run when the model stops after
+// this acknowledgement.
+func (t *ToolSet) finishWork() actool.CoreTool {
+	return writeTool("finish_work", "Signal that your one assigned intent is finished and end this work run: call once after facts/finding are written back (or the direction is proven dead with evidence), then stop with a one-sentence summary and no further tool calls. Does not complete the task — the planner judges task goals.", obj(map[string]any{
+		"summary": str("optional one-sentence conclusion of this run"),
+	}), func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		var a struct {
+			Summary string `json:"summary"`
+		}
+		_ = json.Unmarshal(in, &a)
+		return actool.Text("work run finished — stop now with a one-sentence summary; no further tool calls. Task goal completion is the planner's call."), nil
+	})
+}
+
 func (t *ToolSet) goalMet() actool.CoreTool {
 	return t.writeExpTool("goal_met", "[End the entire task immediately] — call only when you are sure [all of the task's goals are truly met and it is complete overall] (note: the task as a [whole]; having met just one goal / one flag / one finding [does not count] — in that case mark that goal with prove_goal). ⚠️ It is NOT for \"ending this planning round\": if there is no new intent to dispatch this round, or you're waiting on worker output, [just end the round — do NOT call this tool] (0 intents is a perfectly normal outcome). Prefer prove_goal to prove goals one by one; goal_met is only a means to skip per-goal proofs and complete the task globally.",
 		obj(map[string]any{"reason": str("grounds for completion (must be evidence that the goals are truly met, not a round-ending reason like 'no new directions this round')")}, "reason"),
@@ -2084,11 +2123,19 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			recorded.Traffic.Bindings[i].Snapshot.ReqHead = ""
 			recorded.Traffic.Bindings[i].Snapshot.RespHead = ""
 		}
+		var qualityWarnings []string
+		if len(repro) <= 2 {
+			qualityWarnings = append(qualityWarnings, "no structured reproduction supplied: pass reproduction {entry_point, prerequisites, steps[{request,response}]} so the finding is reproducible end to end and steps auto-link to recorded traffic")
+		}
+		if lane := t.runningIntentLane(); lane == "recon" {
+			qualityWarnings = append(qualityWarnings, "intent lane is recon: findings from a recon intent are unusual — confirm this was actually triggered (not inferred from a version/fingerprint)")
+		}
 		result := struct {
 			*db.RecordedFinding
-			EvidenceStatus string `json:"evidence_status"`
-			EvidenceNote   string `json:"evidence_note,omitempty"`
-		}{RecordedFinding: recorded, EvidenceStatus: "bound"}
+			EvidenceStatus  string   `json:"evidence_status"`
+			EvidenceNote    string   `json:"evidence_note,omitempty"`
+			QualityWarnings []string `json:"quality_warnings,omitempty"`
+		}{RecordedFinding: recorded, EvidenceStatus: "bound", QualityWarnings: qualityWarnings}
 		if len(recorded.Traffic.Bindings) == 0 {
 			result.EvidenceStatus = "not_bound"
 			result.EvidenceNote = "Finding saved without bound traffic (recorded and visible, but cannot close a goal via prove_goal until verified traffic matching its asset is bound). Bind verified HTTP traffic via bind_finding_traffic or the findings page; for non-HTTP goals, prove the goal with a fact backed by a recorded operator message. Do not create the finding again."

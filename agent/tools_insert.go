@@ -809,10 +809,10 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.leaseStatus(),
 		t.waitForLease(),
 		t.taskBriefTool(),
-		// goal_met: end this run once the intent is done. Refuses while any goal is
-		// still open, so it cannot shortcut unfinished work; without it a finished
-		// worker keeps spinning until the turn/duration cap.
-		t.goalMet(),
+		// finish_work: end this work run once the intent is done. Workers do NOT
+		// get goal_met (task completion belongs to the planner); a finished worker
+		// that keeps spinning burns a slot the frontier needs.
+		t.finishWork(),
 		// The following tools are still [not given] to workers, reserved for
 		// planner/main (reading context, cross-work retrospection are planning duties; a
 		// worker only executes and writes back its single intent):

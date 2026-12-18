@@ -672,6 +672,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedAutoReportFindingBinding()
 	s.unbindGoalMetDefault()
 	s.seedWorkerGoalMetBinding()      // goal_met onto worker: a finished worker ends its own run (one-time)
+	s.seedWorkerFinishWorkBinding()   // finish_work replaces goal_met as the worker run terminator
 	s.seedAutoGoalMetBinding()        // goal_met onto auto: operator-facing "engagement done" switch (one-time)
 	s.reseedGoalsPrompt()             // goals prompt gains the "extract operation constraints" step → old DBs append a new default version (one-time)
 	s.reseedMainAgentPrompt()         // mainagent prompt updated to orchestration-only (no shell/file/HTTP tools) → old DBs append a new default version (one-time)
@@ -849,6 +850,24 @@ func (s *Server) unbindGoalMetDefault() {
 	if err := s.m.pg.RemoveAgentFromTool("planner", "goal_met"); err != nil {
 		log.Printf("[tools] failed to unbind goal_met from planner: %v", err)
 		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedWorkerFinishWorkBinding migrates the worker run-termination tool: bind
+// finish_work (ends only the work run) and unbind goal_met (task completion is
+// the planner's call). One-time, guarded by a settings flag.
+func (s *Server) seedWorkerFinishWorkBinding() {
+	const flag = "worker_finish_work_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("worker", []string{"finish_work"}); err != nil {
+		log.Printf("[worker] finish_work binding failed: %v", err)
+		return
+	}
+	if err := s.m.pg.RemoveAgentFromTool("worker", "goal_met"); err != nil {
+		log.Printf("[worker] goal_met unbind failed: %v", err)
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }

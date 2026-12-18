@@ -32,7 +32,7 @@ var noTargetTools = toolSet(
 	"save_task_credential", "list_task_credentials", "ingest_bbot", "ingest_scan_output", "record_coverage",
 	// taxonomy lookup: the input is an id or a keyword, never a connection
 	"knowledge_lookup",
-	"search_knowledge", "list_knowledge_categories",
+	"search_knowledge", "list_knowledge_categories", "finish_work",
 	// cross-task orchestration, findings and retests (server)
 	"list_tasks", "list_llm_profiles", "spawn_task", "pause_task", "get_task_graph",
 	"list_task_findings", "add_task_hint", "get_task_worker_trace",
