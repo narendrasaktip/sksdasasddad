@@ -4244,6 +4244,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "noise_profile must be off, quiet, balanced or aggressive")
 			return
 		}
+		// Stealth mode requires quiet pacing; refuse changing it away while stealth
+		// is (or is being) enabled — the profile check in GET /api/stealth would
+		// otherwise flip to "Not ready" silently and pacing would no longer match
+		// the stealth contract.
+		stealthAfter := s.m.pg.GetBool(settingStealthMode, false)
+		if req.StealthMode != nil {
+			stealthAfter = *req.StealthMode
+		}
+		if stealthAfter && noise.Name != "quiet" {
+			writeErr(w, 409, "stealth mode is enabled and requires quiet pacing; disable stealth first or keep noise_profile=quiet")
+			return
+		}
 		if err := s.m.pg.SetSetting(settingNoiseProfile, noise.Name); err != nil {
 			writeErr(w, 500, err.Error())
 			return

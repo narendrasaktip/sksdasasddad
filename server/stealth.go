@@ -174,6 +174,15 @@ func (s *Server) applyStealthStartup() {
 		log.Printf("[stealth] startup rule enable failed: %v", err)
 	}
 	s.m.reloadRewriteRules()
+	// Stealth contract: quiet pacing. If the stored profile was changed away
+	// while stealth was on (older build/UI race), re-assert quiet at startup.
+	if egress.CurrentProfile().Name != "quiet" {
+		if p, ok := egress.ProfileByName("quiet"); ok {
+			_ = s.m.pg.SetSetting(settingNoiseProfile, "quiet")
+			egress.SetProfile(p)
+			log.Printf("[stealth] startup: forced quiet noise profile while stealth is enabled")
+		}
+	}
 }
 
 // stealthCheck is one readiness item in GET /api/stealth. Ready is true only
