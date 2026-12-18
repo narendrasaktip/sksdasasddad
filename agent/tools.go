@@ -425,6 +425,12 @@ func pidList(raw []json.RawMessage) []int64 {
 	return out
 }
 
+// isWorkerRun reports whether this ToolSet serves a work agent run (engine
+// names them work#N) rather than the planner or a chat/orchestration agent.
+func isWorkerRun(worker string) bool {
+	return strings.HasPrefix(worker, "work#") || worker == "worker"
+}
+
 // joinIDs renders "3, 7, 12" for a refusal message; capped so a task with dozens
 // of open goals does not grow the error into a wall of digits.
 func joinIDs(ids []int64) string {
@@ -1905,6 +1911,13 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 				}
 			}
 			if open > 0 {
+				// A worker run calling goal_met is signalling "my intent is done",
+				// not claiming the task is complete: answer normally so the run ends
+				// instead of erroring (which made workers retry the call) — the
+				// planner still owns task completion while goals are open.
+				if isWorkerRun(t.worker) {
+					return actool.Text("ending this work run: task goals are still open — stop now, the planner judges task completion"), nil
+				}
 				// Name the open goal ids: the model kept re-calling goal_met with the
 				// same empty claim 141 times over 72h (50% error rate); listing what
 				// is still open makes the next call provably different.

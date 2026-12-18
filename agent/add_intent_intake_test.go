@@ -94,3 +94,12 @@ func TestGetWorkerOutputNoArgListsSettledIntents(t *testing.T) {
 		t.Fatalf("list form must carry the note, got %s", out)
 	}
 }
+
+func TestIsWorkerRun(t *testing.T) {
+	if !isWorkerRun("work#3") || !isWorkerRun("worker") {
+		t.Fatal("worker run names must be recognized")
+	}
+	if isWorkerRun("planner") || isWorkerRun("auto") || isWorkerRun("mainagent") {
+		t.Fatal("planner/chat agents must not be treated as worker runs")
+	}
+}
