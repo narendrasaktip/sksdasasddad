@@ -176,8 +176,74 @@ func (s *Server) applyStealthStartup() {
 	s.m.reloadRewriteRules()
 }
 
-// stealthStatus is GET /api/stealth: the switch state plus what stealth cannot
-// hide by itself (egress proxy presence).
+// stealthCheck is one readiness item in GET /api/stealth. Ready is true only
+// when every required item passes; a failing item names the action that fixes it.
+type stealthCheck struct {
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	OK       bool   `json:"ok"`
+	Required bool   `json:"required"`
+	Detail   string `json:"detail"`
+	Action   string `json:"action,omitempty"`
+}
+
+// stealthChecks evaluates the conditions stealth depends on. Each branch exists
+// so the UI can show exactly what is missing and what to do about it.
+func (s *Server) stealthChecks(proxy string) []stealthCheck {
+	checks := make([]stealthCheck, 0, 5)
+	// 1. Source IP: only an egress proxy hides the host address.
+	if proxy != "" {
+		checks = append(checks, stealthCheck{Key: "egress_proxy", Label: "Egress proxy (source IP)", OK: true, Required: true, Detail: "target traffic leaves through the configured global_proxy"})
+	} else {
+		checks = append(checks, stealthCheck{Key: "egress_proxy", Label: "Egress proxy (source IP)", OK: false, Required: true, Detail: "no global_proxy: the target still sees this host's IP", Action: "Set Settings → Global proxy (e.g. http://user:pass@host:port) or provide HTTPS_PROXY before enabling stealth."})
+	}
+	// 2. Traffic capture: rewrite rules run only on the capture proxy path.
+	if s.m != nil && s.m.TrafficEnabled() {
+		checks = append(checks, stealthCheck{Key: "traffic_capture", Label: "Traffic capture (rewrite rules active)", OK: true, Required: true, Detail: "capture proxy is on; stealth rewrite rules are applied to target requests"})
+	} else {
+		checks = append(checks, stealthCheck{Key: "traffic_capture", Label: "Traffic capture (rewrite rules active)", OK: false, Required: true, Detail: "traffic capture is off; the UA/header rewrite rules never run", Action: "Enable Traffic capture in Settings."})
+	}
+	// 3. Both [stealth] rewrite rules exist and are enabled.
+	rulesOK := false
+	detail := "stealth rewrite rules are missing or disabled"
+	if s.m != nil && s.m.pg != nil {
+		if rows, err := s.m.pg.ListTrafficRewriteRules(); err == nil {
+			enabled := map[string]bool{}
+			for _, row := range rows {
+				if row.Enabled {
+					enabled[row.Name] = true
+				}
+			}
+			rulesOK = enabled[stealthRuleName] && enabled[stealthHintsRuleName]
+			if rulesOK {
+				detail = "browser identity + Chromium client-hints rules are enabled"
+			}
+		} else {
+			detail = "could not read rewrite rules: " + err.Error()
+		}
+	}
+	if rulesOK {
+		checks = append(checks, stealthCheck{Key: "rewrite_rules", Label: "Browser identity headers", OK: true, Required: true, Detail: detail})
+	} else {
+		checks = append(checks, stealthCheck{Key: "rewrite_rules", Label: "Browser identity headers", OK: false, Required: true, Detail: detail, Action: "Toggle stealth off and on again (or PUT /api/stealth {\"enabled\": true, \"force\": true}) to reinstall the [stealth] rules."})
+	}
+	// 4. Pacing: quiet noise profile.
+	if egress.CurrentProfile().Name == "quiet" {
+		checks = append(checks, stealthCheck{Key: "noise_profile", Label: "Quiet pacing", OK: true, Required: true, Detail: "2 req/s per host, 1 in flight, jitter — low-and-slow"})
+	} else {
+		checks = append(checks, stealthCheck{Key: "noise_profile", Label: "Quiet pacing", OK: false, Required: true, Detail: "noise profile is " + egress.CurrentProfile().Name + ", not quiet", Action: "Set Settings → Noise profile → Quiet (enabling stealth does this automatically)."})
+	}
+	// 5. Advisory: shared browser gets stealth launch flags; not required for curl-only work.
+	if s.sharedBrowserOn && s.browser != nil {
+		checks = append(checks, stealthCheck{Key: "shared_browser", Label: "Stealth browser launch (advisory)", OK: true, Required: false, Detail: "shared Chromium launches with a session-pinned desktop UA, 1366x768 window and no AutomationControlled signal"})
+	} else {
+		checks = append(checks, stealthCheck{Key: "shared_browser", Label: "Stealth browser launch (advisory)", OK: false, Required: false, Detail: "shared browser is disabled; browser probes need a manual --user-agent / viewport", Action: "Enable the shared browser if you drive probes through playwright."})
+	}
+	return checks
+}
+
+// stealthStatus is GET /api/stealth: the switch state, readiness checklist and
+// warnings. Ready is true when every required check passes.
 func (s *Server) stealthStatus(w http.ResponseWriter, r *http.Request) {
 	enabled := false
 	if s.m != nil && s.m.pg != nil {
@@ -187,15 +253,24 @@ func (s *Server) stealthStatus(w http.ResponseWriter, r *http.Request) {
 	if s.m != nil {
 		proxy = s.m.GlobalProxy()
 	}
+	checks := s.stealthChecks(proxy)
+	ready := true
+	for _, c := range checks {
+		if c.Required && !c.OK {
+			ready = false
+		}
+	}
 	warnings := []string{}
 	if enabled && proxy == "" {
 		warnings = append(warnings, "no global egress proxy configured: target traffic still originates from this host's IP; set global_proxy to hide it")
 	}
 	writeJSON(w, 200, map[string]any{
 		"enabled":          enabled,
+		"ready":            ready,
 		"egress_proxy_set": proxy != "",
 		"noise_profile":    egress.CurrentProfile().Name,
 		"rule":             stealthRuleName,
+		"checks":           checks,
 		"warnings":         warnings,
 	})
 }

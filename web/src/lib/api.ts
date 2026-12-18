@@ -1066,22 +1066,9 @@ export const api = {
   settings: () => get<Settings>(`/settings`),
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
-  stealthStatus: () =>
-    get<{
-      enabled: boolean;
-      egress_proxy_set: boolean;
-      noise_profile: string;
-      rule: string;
-      warnings: string[];
-    }>(`/stealth`),
-  setStealth: (enabled: boolean) =>
-    put<{
-      enabled: boolean;
-      egress_proxy_set: boolean;
-      noise_profile: string;
-      rule: string;
-      warnings: string[];
-    }>(`/stealth`, { enabled }),
+  stealthStatus: () => get<StealthStatus>(`/stealth`),
+  setStealth: (enabled: boolean, force = false) =>
+    put<StealthStatus>(`/stealth`, { enabled, force }),
   // Dial every pasted global proxy and report per-entry success.
   testGlobalProxy: (patch: { global_proxy?: string }) =>
     post<{
@@ -1630,4 +1617,24 @@ export const api = {
   // ledger, exact per call, covering per-agent bindings / pooling / interrupted spend).
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
+};
+
+
+export type StealthCheck = {
+  key: string;
+  label: string;
+  ok: boolean;
+  required: boolean;
+  detail: string;
+  action?: string;
+};
+
+export type StealthStatus = {
+  enabled: boolean;
+  ready: boolean;
+  egress_proxy_set: boolean;
+  noise_profile: string;
+  rule: string;
+  checks: StealthCheck[];
+  warnings: string[];
 };
