@@ -329,10 +329,20 @@ apply_hardening_rules() {
 deploy_started=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 docker compose up -d
 
-for _ in {1..30}; do
+wait_health() {
   # --show-error is off: the first attempts hit a socket that is not listening
   # yet and print "Connection reset by peer" / "Empty reply from server".
-  if curl --fail --silent http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
+  for _ in {1..30}; do
+    if curl --fail --silent http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+for _ in {1..1}; do
+  if wait_health; then
     if ((!IP_MODE)); then
       systemctl enable --now caddy
       systemctl reload caddy
@@ -340,6 +350,10 @@ for _ in {1..30}; do
     # Runs after the server migrated, so the column is guaranteed to exist.
     approve_task_scope || echo 'Scope approval skipped; approve it in the task overview.' >&2
     apply_hardening_rules || echo 'Hardening intercept rules not applied; run hardening/apply-intercept-rules.sh.' >&2
+    # apply_hardening_rules restarts artex; wait for the restarted process so the
+    # setup token printed below is the CURRENT process's token (a fresh instance
+    # prints a new token on every start while no admin password is set).
+    wait_health || { echo 'ARTEX did not return healthy after hardening restart.' >&2; exit 1; }
     echo
     if ((IP_MODE)); then
       echo "ARTEX ready: http://<VPS_PUBLIC_IP>:8787/"
@@ -348,7 +362,10 @@ for _ in {1..30}; do
       echo "ARTEX ready: https://${DOMAIN}"
     fi
     echo "Complete first-time administrator setup in the browser."
-    docker compose logs --no-color --since "$deploy_started" artex 2>&1 | print_setup_token
+    # The current process is the last startup: read the LAST setup-token line from
+    # the whole log (a restart earlier in this deploy printed a newer token than
+    # the first boot's line).
+    docker compose logs --no-color artex 2>&1 | print_setup_token
     echo "Status: cd ${APP_DIR} && docker compose ps"
     exit 0
   fi
