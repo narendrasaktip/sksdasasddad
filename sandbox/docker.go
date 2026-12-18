@@ -450,6 +450,11 @@ func (b *DockerBackend) waitProxyReady(ctx context.Context, id, netName, readyPa
 			return nil
 		}
 		if _, ok := b.containerIP(ctx, id, netName); !ok {
+			// A cancelled/expired context is not "address unknowable": surface it,
+			// otherwise a slow inspect lets the readiness gate pass silently.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return nil
 		}
 		if time.Now().After(deadline) {
