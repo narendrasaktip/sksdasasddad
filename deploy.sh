@@ -4,7 +4,10 @@
 set -Eeuo pipefail
 
 APP_DIR=${APP_DIR:-/opt/artex}
-REPO_URL=${ARTEX_REPO:-https://github.com/narendrasaktip/ARTEX.git}
+# REPO_URL is resolved after option parsing: an explicit --repo/ARTEX_REPO wins,
+# otherwise an existing checkout keeps its current origin (so a fork is not
+# silently switched back to the upstream URL), else the current repo default.
+REPO_URL=${ARTEX_REPO:-}
 DOMAIN=""
 EMAIL=""
 IP_MODE=0
@@ -38,6 +41,15 @@ while (($#)); do
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ -z "$REPO_URL" ]]; then
+  if [[ -e "$APP_DIR/.git" ]]; then
+    REPO_URL=$(git -C "$APP_DIR" remote get-url origin 2>/dev/null || true)
+  fi
+  if [[ -z "$REPO_URL" ]]; then
+    REPO_URL="https://github.com/narendrasaktip/sksdasasddad.git"
+  fi
+fi
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Run with sudo.' >&2; exit 1; }
 if ((IP_MODE)); then
@@ -162,6 +174,11 @@ fi
 set_env ARTEX_TRUSTED_PROXIES '127.0.0.1/32,::1/128'
 set_env ARTEX_UNTRUSTED_BOUNDARY 1
 set_env ARTEX_NOISE_PROFILE quiet
+# OAST callback base URL for blind-callback tools (oast_new/oast_poll): default
+# to the deployed HTTPS origin in domain mode when the operator left it unset.
+if ((!IP_MODE)) && ! grep -Eq '^ARTEX_OAST_PUBLIC_URL=.+' .env; then
+  set_env ARTEX_OAST_PUBLIC_URL "https://${DOMAIN}"
+fi
 
 print_setup_token() {
   local token

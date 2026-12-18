@@ -76,6 +76,8 @@ services:
       # Noise profile for target requests: off | quiet | balanced (default) | aggressive.
       ARTEX_NOISE_PROFILE: ${ARTEX_NOISE_PROFILE:-}
       ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-}
+      # Optional OAST callback base URL (externally reachable panel origin) for oast_new/oast_poll.
+      ARTEX_OAST_PUBLIC_URL: ${ARTEX_OAST_PUBLIC_URL:-}
       # Hierarchical run budgets: unset or 0 = unlimited (no change). See README.
       ARTEX_TASK_BUDGET_TOKENS: ${ARTEX_TASK_BUDGET_TOKENS:-}
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
