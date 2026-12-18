@@ -63,7 +63,8 @@ type Server struct {
 	sandboxClient SandboxClient // result of the startup isolation self-test (isolation.go); zero when not run
 
 	chatBridges *chatBridgeRunner
-	oast        *oastStore // in-memory OAST callback hits (oast_new/oast_poll) // inbound chat bridges (issue #5); nil without PostgreSQL
+	oast        *oastStore // in-memory OAST callback hits (oast_new/oast_poll)
+	browserMu   sync.Mutex // guards browser/sharedBrowserOn (runtime toggle) // inbound chat bridges (issue #5); nil without PostgreSQL
 
 	// browser is the shared Chromium the operator can watch and take over
 	// (sharedbrowser.go); nil when turned off (-shared-browser=false).
@@ -310,17 +311,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		})
-		if s.sharedBrowserOn {
-			s.browser = newSharedBrowser(ctx, sharedBrowserConfig{
-				ProfileDir:          filepath.Join(m.dir, sharedBrowserProfileDir),
-				Priv:                s.execPriv,
-				OperatorLockTimeout: s.sharedBrowserLockTimeout,
-				StealthEnabled: func() bool {
-					return m.pg != nil && m.pg.GetBool(settingStealthMode, false)
-				},
-			})
+		if startupSharedBrowser(m.pg, s.sharedBrowserOn) {
+			s.enableSharedBrowser()
 		}
-		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browser) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
+		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browserPtr) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
 		seedPrompts(m.pg)            // seed built-in agent default prompt bodies into agent_prompts (only when empty)
@@ -4138,6 +4132,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"noise_profile": egress.CurrentProfile().Name,
 		// Stealth mode switch (random UA/header rewrite rule + quiet pacing).
 		"stealth_mode": s.m.pg.GetBool(settingStealthMode, false),
+		// Shared browser runtime toggle (live view + operator take-over).
+		"shared_browser": s.sharedBrowserEnabled(),
 		// OAST callback base URL (externally reachable panel URL for blind callbacks).
 		"oast_public_url": s.oastPublicURL(),
 	}
@@ -4231,6 +4227,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NoiseProfile *string `json:"noise_profile"`
 		// Stealth mode: random browser UA/header rewrite rule + quiet pacing.
 		StealthMode *bool `json:"stealth_mode"`
+		// Shared browser: one persistent Chromium with live view/operator take-over.
+		SharedBrowser *bool `json:"shared_browser"`
 		// OAST callback base URL (externally reachable panel URL for blind callbacks).
 		OASTPublicURL *string `json:"oast_public_url"`
 	}
@@ -4257,6 +4255,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+	}
+	if req.SharedBrowser != nil {
+		s.applySharedBrowserSetting(*req.SharedBrowser)
 	}
 	if req.OASTPublicURL != nil {
 		if err := s.m.pg.SetSetting("oast_public_url", strings.TrimSpace(*req.OASTPublicURL)); err != nil {

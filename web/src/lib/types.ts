@@ -1145,6 +1145,7 @@ export interface Settings {
   // Target noise profile; the stored setting wins over ARTEX_NOISE_PROFILE. Applies to the next request.
   noise_profile?: NoiseProfileName;
   stealth_mode?: boolean;
+  shared_browser?: boolean;
 }
 
 export type NoiseProfileName = "off" | "quiet" | "balanced" | "aggressive";

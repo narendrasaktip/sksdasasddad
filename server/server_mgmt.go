@@ -2322,9 +2322,30 @@ func (s *Server) pgDuplicateProfile(w http.ResponseWriter, r *http.Request) {
 	cp := *src
 	cp.ID = 0
 	cp.IsDefault = false
-	cp.Name = src.Name + " (copy)"
-	// A same-name copy is only a problem in the UI; the DB has no unique name
-	// constraint, so no collision check needed.
+	// llm_profiles.name is unique: strip a trailing "(copy...)" chain from the
+	// source and pick the first free suffix ("test (copy)", "test (copy 2)", ...).
+	// The old fixed " (copy)" name collided on the second duplicate.
+	base := regexp.MustCompile(`(?i)(\s*\(copy(\s+\d+)?\))+\s*$`).ReplaceAllString(strings.TrimSpace(src.Name), "")
+	if base == "" {
+		base = strings.TrimSpace(src.Name)
+	}
+	existing := map[string]bool{}
+	if list, lerr := pg.ListProfiles(); lerr == nil {
+		for _, p := range list {
+			existing[strings.ToLower(strings.TrimSpace(p.Name))] = true
+		}
+	}
+	candidate := base + " (copy)"
+	if existing[strings.ToLower(candidate)] {
+		for n := 2; ; n++ {
+			c := fmt.Sprintf("%s (copy %d)", base, n)
+			if !existing[strings.ToLower(c)] {
+				candidate = c
+				break
+			}
+		}
+	}
+	cp.Name = candidate
 	newID, err := pg.SaveProfile(&cp)
 	if err != nil {
 		writeErr(w, 500, err.Error())

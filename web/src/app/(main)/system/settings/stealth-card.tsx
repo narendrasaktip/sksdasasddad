@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, ShieldIcon, XIcon } from "lucide-react";
+import { CheckIcon, RefreshCwIcon, ShieldIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -91,12 +91,17 @@ export function StealthCard() {
       <CardContent className="grid gap-3">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="stealth-mode">{t("Active")}</Label>
-          <Switch
-            id="stealth-mode"
-            checked={status?.enabled ?? false}
-            disabled={busy || status === null}
-            onCheckedChange={(v) => void toggle(v)}
-          />
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" disabled={busy || status === null} onClick={() => void reload()}>
+              <RefreshCwIcon /> {t("Check now")}
+            </Button>
+            <Switch
+              id="stealth-mode"
+              checked={status?.enabled ?? false}
+              disabled={busy || status === null}
+              onCheckedChange={(v) => void toggle(v)}
+            />
+          </div>
         </div>
 
         {status && !status.enabled && !status.ready && (

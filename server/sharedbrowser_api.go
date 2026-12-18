@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Autumn-27/artex/db"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -29,18 +31,18 @@ func (s *Server) registerSharedBrowserRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) browserStatus(w http.ResponseWriter, _ *http.Request) {
-	if s.browser == nil {
+	if s.browserPtr() == nil {
 		writeJSON(w, 200, SharedBrowserStatus{Tabs: []sbPage{}})
 		return
 	}
-	writeJSON(w, 200, s.browser.Status())
+	writeJSON(w, 200, s.browserPtr().Status())
 }
 
 // browserStart starts the browser with the proxy the browser MCP row carries, so
 // the operator can sign in before any task runs. Optional JSON body {task_id,
 // session_id} selects an isolated profile; empty body uses the "operator" scope.
 func (s *Server) browserStart(w http.ResponseWriter, r *http.Request) {
-	if s.browser == nil {
+	if s.browserPtr() == nil {
 		writeErr(w, 409, "the shared browser is turned off (opt-in via -shared-browser or ARTEX_SHARED_BROWSER=true)")
 		return
 	}
@@ -72,15 +74,15 @@ func (s *Server) browserStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	if err := s.browser.Ensure(ctx, scope, proxy, caCertPath, ""); err != nil {
+	if err := s.browserPtr().Ensure(ctx, scope, proxy, caCertPath, ""); err != nil {
 		writeErr(w, 500, "start the shared browser: "+err.Error())
 		return
 	}
-	writeJSON(w, 200, s.browser.Status())
+	writeJSON(w, 200, s.browserPtr().Status())
 }
 
 func (s *Server) browserControl(w http.ResponseWriter, r *http.Request) {
-	if s.browser == nil {
+	if s.browserPtr() == nil {
 		writeErr(w, 409, "the shared browser is turned off (opt-in via -shared-browser or ARTEX_SHARED_BROWSER=true)")
 		return
 	}
@@ -112,11 +114,11 @@ func (s *Server) browserControl(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, err.Error())
 		return
 	}
-	writeJSON(w, 200, s.browser.Status())
+	writeJSON(w, 200, s.browserPtr().Status())
 }
 
 func (s *Server) browserInput(w http.ResponseWriter, r *http.Request) {
-	if s.browser == nil {
+	if s.browserPtr() == nil {
 		writeErr(w, 409, "the shared browser is turned off (opt-in via -shared-browser or ARTEX_SHARED_BROWSER=true)")
 		return
 	}
@@ -153,7 +155,7 @@ func (s *Server) browserStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, "token is invalid or expired")
 		return
 	}
-	if s.browser == nil {
+	if s.browserPtr() == nil {
 		writeErr(w, 409, "the shared browser is turned off (opt-in via -shared-browser or ARTEX_SHARED_BROWSER=true)")
 		return
 	}
@@ -184,4 +186,91 @@ func (s *Server) browserStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// Shared browser runtime toggle (Settings → Shared browser). The DB setting
+// shared_browser overrides the startup flag/env for this install; the browser
+// pointer is read through browserPtr so agent tools assembled before the toggle
+// still see the live instance.
+const settingSharedBrowser = "shared_browser"
+
+func (s *Server) browserPtr() *sharedBrowser {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	return s.browser
+}
+
+func (s *Server) sharedBrowserEnabled() bool {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	return s.sharedBrowserOn
+}
+
+// newSharedBrowserForServer builds the shared browser with the server's
+// profile dir, privilege and stealth-aware launch callback.
+func (s *Server) newSharedBrowserForServer() *sharedBrowser {
+	if s.m == nil {
+		return nil
+	}
+	return newSharedBrowser(s.ctx, sharedBrowserConfig{
+		ProfileDir:          filepath.Join(s.m.dir, sharedBrowserProfileDir),
+		Priv:                s.execPriv,
+		OperatorLockTimeout: s.sharedBrowserLockTimeout,
+		StealthEnabled: func() bool {
+			return s.m.pg != nil && s.m.pg.GetBool(settingStealthMode, false)
+		},
+	})
+}
+
+func (s *Server) enableSharedBrowser() {
+	s.browserMu.Lock()
+	if s.sharedBrowserOn && s.browser != nil {
+		s.browserMu.Unlock()
+		return
+	}
+	if s.browser == nil {
+		s.browser = s.newSharedBrowserForServer()
+	}
+	s.sharedBrowserOn = true
+	s.browserMu.Unlock()
+}
+
+func (s *Server) disableSharedBrowser() {
+	s.browserMu.Lock()
+	b := s.browser
+	s.browser = nil
+	s.sharedBrowserOn = false
+	s.browserMu.Unlock()
+	if b != nil {
+		b.Stop()
+	}
+}
+
+// applySharedBrowserSetting applies a UI/env toggle and persists the DB setting.
+func (s *Server) applySharedBrowserSetting(on bool) {
+	if s.m != nil && s.m.pg != nil {
+		_ = s.m.pg.SetBool(settingSharedBrowser, on)
+	}
+	if on {
+		s.enableSharedBrowser()
+	} else {
+		s.disableSharedBrowser()
+	}
+}
+
+// startupSharedBrowser resolves the effective startup state: DB setting wins
+// when present, else the flag/env value.
+func startupSharedBrowser(pg *db.DB, fallback bool) bool {
+	if pg != nil {
+		if v, ok, err := pg.GetSetting(settingSharedBrowser); err == nil && ok {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v == "true" || v == "1" || v == "on" {
+				return true
+			}
+			if v == "false" || v == "0" || v == "off" {
+				return false
+			}
+		}
+	}
+	return fallback
 }
