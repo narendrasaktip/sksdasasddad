@@ -284,6 +284,9 @@ WHERE version >= 24
   AND EXISTS (SELECT 1 FROM schema_migrations WHERE version = 24 AND name = '0024_task_workers.sql');
 SQL
 }
+# Pull the pgvector-enabled postgres image so the knowledge vector extension is
+# available (data volume is PG16-compatible); falls back to the existing image.
+docker compose pull postgres >/dev/null 2>&1 || echo 'warning: could not pull postgres (pgvector) image; using existing image' >&2
 repair_forked_migrations
 
 # Agent-discovered task scope is coverage-only, so a task whose target was found
