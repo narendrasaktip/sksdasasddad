@@ -13,6 +13,14 @@ Companion to `business-logic`. A race is proven only when the side effect is dup
 - Creation/registration limits, idempotency keys, rate limits, stock allocation, seat booking
 - Any endpoint where the response differs when two requests overlap (200 + 200, 200 + 409, double debit)
 
+## Burst script
+
+```bash
+python3 skills/race-conditions/scripts/race_burst.py --url https://target/api/orders/123/confirm \
+  --method POST --body '{"action":"confirm"}' --n 12 --headers 'Cookie: session=...'
+```
+Fires N barrier-synchronized requests and prints each status/body excerpt (plus a status summary on stderr). Use it for fulfilment/confirm/coupon-redeem races; true single-packet HTTP/2 sync still needs the raw-socket variant above.
+
 ## Phase 2: build the synchronized burst
 
 - Single-packet attack (HTTP/2): batch N requests in one TCP write with last-byte synchronization; use the engine's raw socket or a script (do not rely on a loop of sequential curl calls)

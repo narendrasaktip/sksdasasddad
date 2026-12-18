@@ -150,6 +150,7 @@ Once the broker host is known, walk it as its own target, not as a sub-path of t
 
 1. **Unauthenticated debug/audit routes.** `/v1/audit-trail`, `/v1/audit-trail/ui`, `/debug`, `/logs`, `/v1/requests` — a broker that logs every merchant call often serves that log with no auth. The log contains live invoice codes, `ref_id`s, customer PII, and the merchant's running deposit balance. This is the highest-yield single request against a broker. The endpoint is usually a rolling window (a `limit` cap and `page`/`offset` ignored); poll it with `invoice_watch.py --url ... --id-field id --extract 'BTK\d{6}[A-Z0-9]{6}'` to accumulate new invoice codes/serials over time without hammering (1 request per interval).
 2. **Placeholder API keys.** Try the literal strings `bearer`, `Bearer`, `test`, `sandbox`, `demo`, `apikey`, `key`, `secret`, `changeme`, and the merchant's own name in lower/upper case. A broker that ships a documented sample key and never rotates it accepts `bearer` as a real credential. Measure it: N key values tried, M accepted.
+   - Quick placeholder-key sweep: `python3 skills/payment-gateway/scripts/pgsig.py keyprobe --base https://broker --path /v1/ppob/cek-saldo` tries the default key list against `Authorization: Bearer <key>` and prints which are accepted (status not 401/403) — measure accepted/tried.
 3. **Signing oracle.** If the broker exposes `POST /v1/create-signature`, `/sign`, `/hmac`, or returns `expected_signature` in a 401 body, it will sign any endpoint+body for you. That is a full authentication bypass on the merchant API — no secret needed. Mint a signature, call a read route, and show real data (balance, price list) in the response.
 4. **App binding is not auth.** `X-App: <merchant>` may be enforced (`APP_MISMATCH` on a wrong value) while the key is still a placeholder. App binding tells you *which* merchant to name; it does not stop you.
 5. **Write routes last.** `POST /ppob/v1/transaction`, `/payment/cashin/create`, `/deposit` — probe reachability with a missing-field payload first (`rc=98`, `400 invalid payload`), then decide whether a real write is in scope. A write here spends the merchant's prepaid supplier deposit; it is a real, irreversible charge.
@@ -205,7 +206,8 @@ curl -s -H "Authorization: Bearer $U" "$BASE/api/orders/$OID" | jq '{product,ite
 
 Delivered product ≠ billed product is the finding; the response body showing both is the evidence.
 
-**2b.4 — Fulfilment race.** One payment, concurrent confirms. The unique index on the fulfilment row is what decides this, not the application code.
+**2b.4 — Fulfilment race.**    (use `skills/race-conditions/scripts/race_burst.py --url ... --n 12` for a barrier-synchronized burst.)
+ One payment, concurrent confirms. The unique index on the fulfilment row is what decides this, not the application code.
 
 ```bash
 for i in $(seq 1 12); do

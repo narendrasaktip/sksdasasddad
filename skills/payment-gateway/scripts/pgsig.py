@@ -342,6 +342,46 @@ def iso_now(offset_hours=7):
         datetime.now(tz).strftime("%z")[-2:]
 
 
+def cmd_keyprobe(a):
+    """Placeholder API-key probe: try a list of likely default keys against one
+    protected path and report which are accepted (non-401/403)."""
+    import urllib.request, urllib.error, json as _json
+    base = a.base.rstrip("/")
+    keys = [k.strip() for k in a.key] if a.key else []
+    if not keys:
+        keys = ["bearer", "Bearer", "test", "sandbox", "demo", "apikey", "api_key",
+                "key", "secret", "changeme", "password", "admin", "token", "dev", "staging"]
+    extra = {}
+    for h in (a.headers or []):
+        if ":" in h:
+            k, v = h.split(":", 1)
+            extra[k.strip()] = v.strip()
+    out = []
+    accepted = 0
+    for k in keys:
+        hdrs = dict(extra)
+        hdrs[a.header_name] = a.template.replace("{key}", k)
+        url = base + a.path
+        data = a.body.encode() if a.body else None
+        if data is not None:
+            hdrs.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(url, data=data, headers=hdrs, method=a.method.upper())
+        try:
+            with urllib.request.urlopen(req, timeout=a.timeout) as r:
+                status, text = r.status, r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            status, text = e.code, e.read().decode("utf-8", "replace")
+        except Exception as e:
+            out.append({"key": k, "error": str(e)})
+            continue
+        ok = status not in (401, 403)
+        if ok:
+            accepted += 1
+        out.append({"key": k, "status": status, "accepted": ok, "len": len(text), "excerpt": text[:200]})
+    print(_json.dumps({"tried": len(keys), "accepted": accepted, "header": a.header_name,
+                       "template": a.template, "results": out}, ensure_ascii=False, indent=1))
+    return 0 if accepted else 1
+
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -367,6 +407,18 @@ def main():
     ps.add_argument("--path")
     ps.add_argument("--timestamp")
     ps.set_defaults(fn=cmd_sign)
+
+    pk = sub.add_parser("keyprobe", help="probe placeholder/default API keys against one path")
+    pk.add_argument("--base", required=True)
+    pk.add_argument("--path", default="/")
+    pk.add_argument("--method", default="GET")
+    pk.add_argument("--body", default="")
+    pk.add_argument("--headers", action="append", default=[], help="K: V (repeatable)")
+    pk.add_argument("--key", action="append", default=[], help="candidate key (repeatable; default placeholder list)")
+    pk.add_argument("--header-name", default="Authorization")
+    pk.add_argument("--template", default="Bearer {key}")
+    pk.add_argument("--timeout", type=float, default=15.0)
+    pk.set_defaults(fn=cmd_keyprobe)
 
     pt = sub.add_parser("snap-token", help="SNAP B2B access token (RSA-SHA256)")
     pt.add_argument("--client-key", required=True)
