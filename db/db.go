@@ -502,6 +502,8 @@ var builtinSkillVisibility = map[string][]string{
 	"recent-cve":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"custom-tools":                 {"pentest", "worker", "exploit", "planner", "mainagent"},
 	"firewall-cve":                {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"rce":                         {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"backdoor-shell":              {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"captcha-challenge":           {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"ssrf":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"deserialization":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
