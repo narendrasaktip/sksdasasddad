@@ -295,6 +295,20 @@ SQL
 }
 APPROVE_TASK_SCOPE=${APPROVE_TASK_SCOPE:-1}
 
+# The [hardening] intercept rules (third-party code tripwires, agent self-
+# destruction and deserialization-execution denies from the ArtexPot /
+# artex-killa research) ship in the checkout; apply them idempotently on every
+# deploy so a fresh or updated install is defended from the first run. psql
+# runs inside the container exactly as hardening/apply-intercept-rules.sh does;
+# HARDENING_INTERCEPT=0 keeps the old permissive behaviour.
+apply_hardening_rules() {
+  [[ ${HARDENING_INTERCEPT:-1} == 0 ]] && { echo 'Hardening intercept rules skipped (HARDENING_INTERCEPT=0).'; return 0; }
+  docker compose exec -T postgres sh -c \
+    'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    < hardening/intercept-rules.sql
+  docker compose restart artex
+}
+
 deploy_started=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 docker compose up -d
 
@@ -308,6 +322,7 @@ for _ in {1..30}; do
     fi
     # Runs after the server migrated, so the column is guaranteed to exist.
     approve_task_scope || echo 'Scope approval skipped; approve it in the task overview.' >&2
+    apply_hardening_rules || echo 'Hardening intercept rules not applied; run hardening/apply-intercept-rules.sh.' >&2
     echo
     if ((IP_MODE)); then
       echo "ARTEX ready: http://<VPS_PUBLIC_IP>:8787/"
