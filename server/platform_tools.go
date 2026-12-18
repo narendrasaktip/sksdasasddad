@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,7 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 			"agents": strParam("comma-separated agent keys that should see the skill, e.g. \"worker,planner\". " +
 				"Omit for worker,planner,pentest — a skill bound to nobody never loads."),
 		}, "name", "description"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct{ Name, Description, Instructions, Agents string }
 			_ = json.Unmarshal(in, &a)
 			if !validSkillName(a.Name) {
@@ -125,6 +126,12 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 				_ = os.RemoveAll(path)
 				return actool.Errorf(safeFSErr(err)), nil
 			}
+			reportPath, reportErr := s.writeExtensionReport(ctx, "skill", a.Name,
+				a.Description, "created via create_skill by an agent on the local server (review before committing to git)",
+				b.String(), "not verified yet — review phases/checklists and run the skill once")
+			if reportErr != nil {
+				log.Printf("[proposal] skill report write failed for %s: %v", a.Name, reportErr)
+			}
 			// A skill file with no visibility row never reaches the agent registry, so
 			// the binding is part of creating the skill, not a follow-up step.
 			keys := skillAgentKeys(a.Agents)
@@ -135,6 +142,9 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 				// The file is on disk and valid; report the binding failure without
 				// deleting work the caller cannot get back by re-running.
 				return actool.Text(fmt.Sprintf("skill created: %s (visibility NOT bound: %v — bind it in the skills UI)", a.Name, err)), nil
+			}
+			if reportPath != "" {
+				return actool.Text(fmt.Sprintf("skill created and bound to %s: %s (report: %s)", strings.Join(keys, ","), a.Name, reportPath)), nil
 			}
 			return actool.Text(fmt.Sprintf("skill created and bound to %s: %s", strings.Join(keys, ","), a.Name)), nil
 		})
@@ -237,7 +247,7 @@ func toDBTool(a customToolToolInput) *db.Tool {
 func (s *Server) toolCreateCustomTool() actool.CoreTool {
 	return wrTool("create_custom_tool", "[Important] When installing tools the platform does not have, call this tool to put the installed tool into the platform so the platform can call it! Creates a custom tool (shell/command/script/http). shell = a bash environment declaration, needing only key+description+agents, no exec/schema.",
 		customToolSchema("tool key (starts with a lowercase letter; letters/digits/underscores)"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a customToolToolInput
 			_ = json.Unmarshal(in, &a)
 			a.Key = strings.TrimSpace(a.Key)
@@ -259,6 +269,19 @@ func (s *Server) toolCreateCustomTool() actool.CoreTool {
 			}
 			if err := s.m.pg.CreateCustomTool(toDBTool(a)); err != nil {
 				return actool.Errorf(err.Error()), nil
+			}
+			draft := extensionDraft(map[string]any{
+				"key": a.Key, "description": a.Description, "kind": a.Kind,
+				"agents": a.Agents, "schema": a.Schema, "exec": a.Exec,
+			})
+			reportPath, reportErr := s.writeExtensionReport(ctx, "tool", a.Key,
+				a.Description, "created via create_custom_tool by an agent on the local server (review before committing to git)",
+				draft, "not verified yet — call the tool once (dry run) before relying on it")
+			if reportErr != nil {
+				log.Printf("[proposal] tool report write failed for %s: %v", a.Key, reportErr)
+			}
+			if reportPath != "" {
+				return actool.Text("custom tool created: " + a.Key + " (report: " + reportPath + ")"), nil
 			}
 			return actool.Text("custom tool created: " + a.Key), nil
 		})

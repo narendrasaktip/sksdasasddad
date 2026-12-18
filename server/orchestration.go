@@ -666,6 +666,9 @@ func (s *Server) seedOrchestrationTools() {
 			// operator input requests are an executor concern (captcha/OTP walls)
 			bindings = json.RawMessage(`["worker","pentest","exploit"]`)
 		}
+		if t.Name() == "create_custom_tool" || t.Name() == "update_custom_tool" {
+			bindings = json.RawMessage(`["auto","planner"]`)
+		}
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
 	}
 	s.refreshBuiltinToolSchemas()
@@ -673,9 +676,9 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedAutoGoalConstraintBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
-	{
-		s.seedProposalOnlyUnbind()
-	} // report-only mode: planner/worker propose via propose_extension, never create active skill/tool
+	s.seedPlannerCreateSkillBinding()     // create_skill/update_skill_file onto planner (one-time)
+	s.seedPlannerCustomToolBinding()      // create_custom_tool/update_custom_tool onto planner (one-time)
+	s.seedPlannerExtensionCreateBinding() // restore planner create bindings after report-only experiment
 	s.seedCompanyScopeRebind()
 	s.seedWorkerReadToolsUnbind()  // list_facts/list_companies/list_worker_traces unbound from worker's defaults (one-time)
 	s.seedWorkerReadbackRebind()   // repairs an old migration's wrong removal: re-binds search_all_worker_traces/get_worker_trace/node_detail back onto worker (one-time)
@@ -1562,6 +1565,21 @@ func (s *Server) seedPlannerDefaultBindings() {
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"report_finding"}); err != nil {
 		log.Printf("[planner] report_finding default binding failed: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedPlannerExtensionCreateBinding restores planner's direct create bindings
+// (local server may create skills/tools; each create also emits a review report
+// for the operator; git commits stay manual).
+func (s *Server) seedPlannerExtensionCreateBinding() {
+	const flag = "planner_ext_create_v2"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"create_skill", "update_skill_file", "create_custom_tool", "update_custom_tool"}); err != nil {
+		log.Printf("[planner] extension create binding restore failed: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
