@@ -362,10 +362,20 @@ for _ in {1..1}; do
       echo "ARTEX ready: https://${DOMAIN}"
     fi
     echo "Complete first-time administrator setup in the browser."
-    # The current process is the last startup: read the LAST setup-token line from
-    # the whole log (a restart earlier in this deploy printed a newer token than
-    # the first boot's line).
-    docker compose logs --no-color artex 2>&1 | print_setup_token
+    # Read the setup token from the CURRENT container process only: the
+    # container's StartedAt changes on every restart (apply_hardening_rules
+    # restarts artex above and a fresh no-password start prints a NEW token).
+    # Reading the whole log can pick the first boot's stale token.
+    artex_cid=$(docker compose ps -q artex 2>/dev/null | head -n1 || true)
+    artex_started=""
+    if [[ -n "$artex_cid" ]]; then
+      artex_started=$(docker inspect -f '{{.State.StartedAt}}' "$artex_cid" 2>/dev/null || true)
+    fi
+    if [[ -n "$artex_started" ]]; then
+      docker compose logs --no-color --since "$artex_started" --tail=200 artex 2>&1 | print_setup_token
+    else
+      docker compose logs --no-color --tail=200 artex 2>&1 | print_setup_token
+    fi
     echo "Status: cd ${APP_DIR} && docker compose ps"
     exit 0
   fi
