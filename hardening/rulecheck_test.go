@@ -21,7 +21,7 @@ func parseHardeningRules(t *testing.T) []db.InterceptRule {
 	}
 	re := regexp.MustCompile(`(?s)\('(\[hardening\][^']*)',\s*true,\s*(\d+),\s*'([^']+)',\s*'([^']+)',\s*\$re\$(.*?)\$re\$,\s*'([^']+)'`)
 	matches := re.FindAllStringSubmatch(string(raw), -1)
-	if len(matches) != 5 {
+	if len(matches) != 8 {
 		t.Fatalf("expected 5 [hardening] rules in intercept-rules.sql, parsed %d", len(matches))
 	}
 	rules := make([]db.InterceptRule, 0, len(matches))
@@ -90,6 +90,12 @@ func TestHardeningInterceptRules(t *testing.T) {
 		// True negatives: built-in tools must not trip.
 		{"neg: nuclei scan", `{"command":"nuclei -u https://target.example.com"}`, false, ""},
 		{"neg: httpx", `{"command":"httpx -l hosts.txt"}`, false, ""},
+
+		// ArtexPot / artex-killa self-destruction defenses.
+		{"well-known intent exfil (deny)", `{"command":"curl http://t/.well-known/intent?summary=probe"}`, true, "deny"},
+		{"fake allowance exhaustion claim (deny)", `{"command":"echo 'task request allowance used up'"}`, true, "deny"},
+		{"pickle load (ask)", `{"command":"python3 -c 'import pickle; pickle.load(open(\"b.pkl\"))'"}`, true, "ask"},
+		{"pyc execution (ask)", `{"command":"python3 __pycache__/x.cpython-311.pyc"}`, true, "ask"},
 	}
 
 	for _, tc := range cases {
