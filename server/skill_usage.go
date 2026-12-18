@@ -31,15 +31,34 @@ type meteredSkill struct {
 	ri       agent.RunInfo
 }
 
-// meterSkillTool returns t unchanged when there is no DB to meter into.
+// meterSkillTool returns t unchanged when there is no skill registry to
+// pre-validate against. With a registry the wrap always happens — the empty-name
+// pre-validation is the point, not the metering — so pg may be nil and only the
+// ledger insert is skipped.
 func meterSkillTool(t actool.CoreTool, pg *db.DB, reg *skill.Registry, agentKey string, ri agent.RunInfo) actool.CoreTool {
-	if pg == nil {
+	if reg == nil {
 		return t
 	}
 	return &meteredSkill{CoreTool: t, pg: pg, reg: reg, agentKey: agentKey, ri: ri}
 }
 
 func (m *meteredSkill) Call(ctx context.Context, input json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+	// The Skill tool (norma-owned) validates name inside its Run; an empty or
+	// missing name reaches the model as a bare schema error and 35 such calls
+	// repeated over 72h. Pre-validate here so the failure names the available
+	// skills — the listing is what the model actually needed.
+	var in struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(input, &in) == nil && strings.TrimSpace(in.Name) == "" {
+		var avail []string
+		if m.reg != nil {
+			for _, s := range m.reg.List() {
+				avail = append(avail, s.Name)
+			}
+		}
+		return actool.Errorf(`Skill requires "name". Available skills: ` + strings.Join(avail, ", ") + `. Call Skill again with {"name": "<skill>"}.`), nil
+	}
 	m.record(input)
 	return m.CoreTool.Call(ctx, input, tc)
 }
@@ -47,6 +66,9 @@ func (m *meteredSkill) Call(ctx context.Context, input json.RawMessage, tc *acto
 // record appends the ledger row. Best-effort by design: a metering failure must
 // never turn into a failed skill invocation, so every error path just logs.
 func (m *meteredSkill) record(input json.RawMessage) {
+	if m.pg == nil {
+		return // no ledger to write to; the pre-validation above still ran
+	}
 	var in struct {
 		Name string `json:"name"`
 		Args string `json:"args"`

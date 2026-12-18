@@ -31,6 +31,13 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
+// compactionSplitChunkSize is the target member count per digest after a failed
+// whole-block compress: foldBlock halves recursively until each chunk is small
+// enough that the model can actually compress it (a 40-member block where a 100-
+// member block got an empty body). Chunks below the K minimum are skipped by
+// foldBlock's liveness recheck, so splitting never degrades to no-ops.
+const compactionSplitChunkSize = 24
+
 // Compactor performs background cold-node compaction for many explorations.
 type Compactor struct {
 	prov     llm.Provider
@@ -258,6 +265,18 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) {
 	body, err := c.compress(ctx, g, b, nodeByID)
 	if err != nil {
+		// A large block that the model can't compress whole (empty body,
+		// truncated tool result) is split in half and retried once: the
+		// per-block cost of failure was 100+ wasted major runs in the logs.
+		// ponytail: single split level — deeper recursion buys little;
+		// upgrade path: bounded binary split until block <= K.
+		if len(b.Members) > compactionSplitChunkSize {
+			slog.Warn("[compaction] compress failed, splitting block", "exp", ts.ID(), "block", b.Members, "err", err)
+			mid := len(b.Members) / 2
+			c.foldBlock(ctx, ts, g, block{Members: b.Members[:mid], Anchors: b.Anchors}, nodeByID, cvers, generation)
+			c.foldBlock(ctx, ts, g, block{Members: b.Members[mid:], Anchors: b.Anchors}, nodeByID, cvers, generation)
+			return
+		}
 		slog.Warn("[compaction] compress failed", "exp", ts.ID(), "block", b.Members, "err", err)
 		return
 	}

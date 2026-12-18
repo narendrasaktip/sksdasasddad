@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"math/rand/v2"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Autumn-27/norma/llm"
@@ -60,6 +62,9 @@ type Pool struct {
 	// only within equal-rank groups, so every profile leads its share of
 	// requests. Failover still walks the rest of the chain on error.
 	roundRobin atomic.Bool
+	// rateBackoff is how long Complete/Stream wait after a 429 before trying the
+	// next member. Overridable for tests; 0 disables the wait.
+	rateBackoff time.Duration
 }
 
 // SetRoundRobin switches between "active head always leads" (false, default) and
@@ -85,8 +90,14 @@ func New(members []*Member, health *Registry) *Pool {
 			m.sem = make(chan struct{}, m.MaxConcurrent)
 		}
 	}
-	return &Pool{members: members, health: health}
+	return &Pool{members: members, health: health, rateBackoff: defaultRateBackoff}
 }
+
+// defaultRateBackoff bounds the wait after a 429 before failing over: the
+// provider is rate-limited right now, so an immediate retry of the next
+// profile only shifts the storm; a short backoff gives the limiter room to
+// drain. Jitter is applied on top by waitAfterRateLimit.
+const defaultRateBackoff = 3 * time.Second
 
 // acquire takes one in-flight slot for this profile, waiting for a free slot
 // (never failing over to another profile just because this one is busy). The
@@ -158,6 +169,7 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 				n := order[i+1]
 				slog.Warn("[llmpool] LLM failover", "from_profile", m.Name, "from_model", m.Model,
 					"to_profile", n.Name, "to_model", n.Model, "reason", trimErr(failed))
+				p.waitAfterRateLimit(ctx, failed)
 			}
 		}
 		if lastErr == nil {
@@ -202,6 +214,7 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 			n := order[i+1]
 			slog.Warn("[llmpool] LLM failover", "from_profile", m.Name, "from_model", m.Model,
 				"to_profile", n.Name, "to_model", n.Model, "reason", trimErr(err))
+			p.waitAfterRateLimit(ctx, err)
 		}
 	}
 	if lastErr == nil {
@@ -274,6 +287,20 @@ func rotateGroups(in []*Member, n uint64) []*Member {
 		i = j
 	}
 	return out
+}
+
+// waitAfterRateLimit pauses briefly after a 429 before the next member is tried,
+// so a concurrency-limited gateway gets a chance to drain instead of being
+// hit by the whole worker fleet in the same instant. Cancellation is honored.
+func (p *Pool) waitAfterRateLimit(ctx context.Context, err error) {
+	if statusOf(err) != 429 || p.rateBackoff <= 0 {
+		return
+	}
+	d := p.rateBackoff + time.Duration(rand.IntN(int(p.rateBackoff.Milliseconds()/2+1)))*time.Millisecond
+	select {
+	case <-time.After(d):
+	case <-ctx.Done():
+	}
 }
 
 // statusRe pulls the HTTP status out of the SDK's error text, which is formatted

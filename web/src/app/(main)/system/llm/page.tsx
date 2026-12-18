@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  CopyIcon,
   Loader2Icon,
   PlugZapIcon,
   PlusIcon,
@@ -1130,6 +1131,16 @@ export default function LLMPage() {
     }
   }
 
+  async function duplicate(p: LLMProfile) {
+    try {
+      await api.duplicateLLMProfile(p.id);
+      toast.success(t("Duplicated: {name}", { name: p.name }));
+      await load();
+    } catch (e) {
+      toast.error(t("Duplicate failed: {error}", { error: (e as Error).message }));
+    }
+  }
+
   const poolOn = pool?.enabled ?? false;
 
   return (
@@ -1241,6 +1252,18 @@ export default function LLMPage() {
                         }}
                       >
                         {p.is_default ? t("Active") : t("Set as active")}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        aria-label={t("Duplicate profile")}
+                        title={t("Copy this profile (model, key, proxy) — edit the copy")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void duplicate(p);
+                        }}
+                      >
+                        <CopyIcon />
                       </Button>
                       <Button
                         size="icon"

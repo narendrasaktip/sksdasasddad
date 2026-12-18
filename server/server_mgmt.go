@@ -2295,6 +2295,45 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"id": id})
 }
 
+// pgDuplicateProfile copies one LLM profile (including its stored API key)
+// under a new name so the operator can tweak model/priority without
+// retyping credentials. The copy is not the active profile.
+func (s *Server) pgDuplicateProfile(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad profile id")
+		return
+	}
+	src, err := pg.ProfileByID(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if src == nil {
+		writeErr(w, 404, "profile not found")
+		return
+	}
+	// New row: zero the ID, default the name, keep every credential-bearing
+	// field intact so the copy works out of the box.
+	cp := *src
+	cp.ID = 0
+	cp.IsDefault = false
+	cp.Name = src.Name + " (copy)"
+	// A same-name copy is only a problem in the UI; the DB has no unique name
+	// constraint, so no collision check needed.
+	newID, err := pg.SaveProfile(&cp)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.invalidateProfileAgents()
+	writeJSON(w, 200, map[string]any{"id": newID})
+}
+
 // pgGetLLMRetryPolicy returns the global retry policy (per-layer counts +
 // intervals). Never configured → all zeros, which the frontend shows as "default".
 func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {

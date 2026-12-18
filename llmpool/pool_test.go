@@ -113,6 +113,32 @@ func TestFailoverOnNoCredit(t *testing.T) {
 	}
 }
 
+// A 429 must pause the failover (bounded backoff + jitter) instead of hammering
+// the next profile in the same instant; non-429 failures fail over immediately.
+func TestRateLimitBackoffBeforeFailover(t *testing.T) {
+	start := time.Now()
+	a, b := failProv("a", 429), okProv("b", "x")
+	p := New([]*Member{member(1, "a", 10, a), member(2, "b", 5, b)}, NewRegistry(nil, nil))
+	if got, _ := drain(p.Stream(context.Background(), llm.CompletionRequest{})); got != "x" {
+		t.Fatalf("failover text = %q, want x", got)
+	}
+	if elapsed := time.Since(start); elapsed < 3*time.Second {
+		t.Fatalf("429 failover took %v, want >= 3s backoff", elapsed)
+	}
+
+	// Non-429 failures must not pay the backoff.
+	start = time.Now()
+	c, d := failProv("c", 500), okProv("d", "y")
+	q := New([]*Member{member(1, "c", 10, c), member(2, "d", 5, d)}, NewRegistry(nil, nil))
+	q.rateBackoff = 3 * time.Second
+	if got, _ := drain(q.Stream(context.Background(), llm.CompletionRequest{})); got != "y" {
+		t.Fatalf("failover text = %q, want y", got)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("non-429 failover took %v, want immediate", elapsed)
+	}
+}
+
 // A 402 is deterministic: one failure must open the breaker, so the NEXT request
 // skips that profile entirely instead of paying for another round-trip.
 func TestHardFailureTripsBreakerImmediately(t *testing.T) {

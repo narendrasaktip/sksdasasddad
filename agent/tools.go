@@ -409,6 +409,25 @@ func pidList(raw []json.RawMessage) []int64 {
 	return out
 }
 
+// joinIDs renders "3, 7, 12" for a refusal message; capped so a task with dozens
+// of open goals does not grow the error into a wall of digits.
+func joinIDs(ids []int64) string {
+	if len(ids) > 10 {
+		ids = ids[:10]
+	}
+	var b strings.Builder
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%d", id)
+	}
+	if len(ids) == 10 {
+		b.WriteString(", …")
+	}
+	return b.String()
+}
+
 func obj(props map[string]any, required ...string) map[string]any {
 	m := map[string]any{"type": "object", "properties": props}
 	// Blank names are dropped, and "required" is omitted when nothing is left:
@@ -1459,6 +1478,26 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 			return 0, fmt.Errorf("%s", b.String())
 		}
 	}
+	// A string that is a decimal number is normalized to that int before storage
+	// (the gate matches capability ids numerically); a string that is anything
+	// else is dropped — a free-text capability NAME like "bypass_cf_challenge"
+	// is not a capability reference and used to fail-close the intent as a
+	// "malformed consumes entry" forever, blocking 256+ intents over 72h in
+	// production logs. Dropping it here is safe: the lane gate then sees no
+	// consumes and dispatches as before, exactly the no-prerequisite path.
+	for i, raw := range it.Consumes {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			v, err := strconv.Atoi(strings.TrimSpace(s))
+			if err == nil && v > 0 {
+				b, _ := json.Marshal(int64(v))
+				it.Consumes[i] = b
+			} else {
+				it.Consumes = append(it.Consumes[:i], it.Consumes[i+1:]...)
+				i--
+			}
+		}
+	}
 	payload := map[string]any{"summary": it.Summary}
 	if lane := strings.TrimSpace(it.Lane); lane != "" {
 		if !db.ValidLane(lane) {
@@ -1531,7 +1570,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"new_evidence":   str("required when reopening a closed hypothesis"),
 			"reopen_reason":  str("required when reopening a closed hypothesis"),
 			"gains":          map[string]any{"type": "array", "description": "capabilities this intent aims to acquire (capability ids or {verb,object} objects)", "items": map[string]any{}},
-			"consumes":       map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
+			"consumes":       map[string]any{"type": "array", "description": "capabilities this intent depends on: capability node IDs (numbers, as returned by record_capability / capability_overview) or {verb,object} objects. A bare capability NAME string is not a reference — the lane gate cannot match it and the entry is dropped at intake; pass the id or {verb,object}.", "items": map[string]any{"anyOf": []map[string]any{{"type": "integer"}, {"type": "string"}, {"type": "object"}}}},
 			"wait_for_lease": map[string]any{"type": "boolean", "description": "set true when queuing a mutating intent intentionally onto a host with an active mutation lease so the worker calls wait_for_lease first"},
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
@@ -1784,7 +1823,16 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 					return actool.Errorf(fmt.Sprintf("prove_goal refused (fail-closed): finding %d proof verification unavailable (%v). Goal %d stays open.", ev, err, goal)), nil
 				}
 				if !check.Proven {
-					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d cannot close goal %d (%s). The finding remains recorded and visible; bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with a fact backed by a recorded operator message. Goal %d stays open.", ev, goal, check.Reason, goal)), nil
+					// The fix step depends on which toolset holds this tool: a planner
+					// cannot bind traffic itself (bind_finding_traffic is a
+					// reporter/server tool), so tell it to dispatch the binding as an
+					// intent instead of pointing at a tool it does not have — 41% of
+					// prove_goal calls hit this refusal and re-tried verbatim.
+					fix := fmt.Sprintf("bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with a fact backed by a recorded operator message")
+					if t.worker == "planner" {
+						fix = "dispatch a worker intent that binds verified traffic to finding " + fmt.Sprintf("%d", ev) + " (search the captured traffic with traffic_search, then call bind_finding_traffic) — the planner cannot bind traffic itself"
+					}
+					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d cannot close goal %d (%s). The finding remains recorded and visible; %s. Goal %d stays open.", ev, goal, check.Reason, fix, goal)), nil
 				}
 			}
 			_ = t.ts.Link(ev, db.RelProves, goal)
@@ -1841,7 +1889,16 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 				}
 			}
 			if open > 0 {
-				return actool.Errorf(fmt.Sprintf("goal_met refused: %d of %d goals of this task are still open; the task stays open. Prove each one with prove_goal(goal_id, evidence_id, reason): the task completes automatically when its last goal is marked met.", open, len(goals))), nil
+				// Name the open goal ids: the model kept re-calling goal_met with the
+				// same empty claim 141 times over 72h (50% error rate); listing what
+				// is still open makes the next call provably different.
+				var openIDs []int64
+				for _, g := range goals {
+					if g.State != "met" {
+						openIDs = append(openIDs, g.ID)
+					}
+				}
+				return actool.Errorf(fmt.Sprintf("goal_met refused: %d of %d goals of this task are still open (%s); the task stays open and this refusal repeats until they are met. Prove each with prove_goal(goal_id, evidence_id, reason): the task completes automatically when the last goal is marked met.", open, len(goals), joinIDs(openIDs))), nil
 			}
 			t.GoalMet = true
 			t.Reason = a.Reason
@@ -2678,9 +2735,13 @@ func (t *ToolSet) steerWorkTool() actool.CoreTool {
 }
 
 // getWorkerOutput returns a work's final (or as-of-abort) conclusion text by intent id.
+// A missing intent_id answers with a compact list of the task's recently settled
+// intents — the cheap planner model called this tool with an empty argument 161
+// times over 72h and got a bare "intent_id is required" every time; returning the
+// list it was almost certainly after turns the failure into progress.
 func (t *ToolSet) getWorkerOutput() actool.CoreTool {
-	return t.readExpTool("get_worker_output", "Fetch the final output conclusion of an intent (work) in this task or a directly related task. Related-task results carry source_task_id/inherited=true and are read-only. A normally finished work returns its summary; a terminated (stopped)/failed work returns its last output as of abort.",
-		obj(map[string]any{"intent_id": idp("intent id (= the work handle)")}, "intent_id"),
+	return t.readExpTool("get_worker_output", "Fetch the final output conclusion of an intent (work) in this task or a directly related task. Related-task results carry source_task_id/inherited=true and are read-only. A normally finished work returns its summary; a terminated (stopped)/failed work returns its last output as of abort. Pass intent_id for one specific intent; omit it to get a compact list of the recently settled intents with their conclusions.",
+		obj(map[string]any{"intent_id": idp("intent id (= the work handle); omit to list the recently settled intents")}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				IntentID json.RawMessage `json:"intent_id"`
@@ -2688,7 +2749,7 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id is required"), nil
+				return t.recentWorkerOutputs()
 			}
 			intentNode, err := t.ts.GetNodeWithSources(id)
 			if err != nil {
@@ -2741,6 +2802,32 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 			}
 			return jsonResult(result)
 		})
+}
+
+// recentWorkerOutputs is the no-argument form of getWorkerOutput: the task's
+// recently settled intents, newest first, each with its final conclusion capped
+// at 300 chars. Bounded list, no full transcript: the caller follows up with
+// get_worker_output(intent_id) for the text it actually needs.
+func (t *ToolSet) recentWorkerOutputs() (actool.Result, error) {
+	if t.ts == nil {
+		return actool.Text("no task context: there are no worker outputs to list"), nil
+	}
+	nodes, _, _ := t.ts.NodesPage(db.NodeFilter{Kinds: []string{db.KindIntent}, States: []string{"done", "blocked", "exhausted", "stopped"}}, 1, 10)
+	out := make([]map[string]any, 0, len(nodes))
+	for _, n := range nodes {
+		summary := ""
+		acts, _, err := t.ts.ActivityList(&n.ID, 0, 1000)
+		if err == nil {
+			for i := len(acts) - 1; i >= 0; i-- {
+				if acts[i].Kind == "result" || acts[i].Kind == "text" {
+					summary = acts[i].Summary
+					break
+				}
+			}
+		}
+		out = append(out, map[string]any{"intent_id": n.ID, "state": n.State, "conclusion": summary[:min(len(summary), 300)]})
+	}
+	return jsonResult(map[string]any{"intent_id": nil, "note": "no intent_id given: recently settled intents, newest first. Pass intent_id to get the full conclusion of one.", "intents": out})
 }
 
 // traceSteps renders summary-only trace rows, re-truncating each summary to 100
