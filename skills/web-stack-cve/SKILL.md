@@ -1,6 +1,6 @@
 ---
 name: web-stack-cve
-description: "Invoke when a web stack (PHP/Apache/nginx/Lighttpd/IIS/LiteSpeed) may have a vulnerable component: fingerprint the web server, PHP SAPI, extensions/modules and framework packages (composer.lock, package.json), map CVE advisories per component/module (not just the PHP version), and verify a live trigger."
+description: "Invoke when a web stack may have a vulnerable component — PHP/Apache/nginx, Node.js/Express, Next.js, Java/Spring/Tomcat, Python/Django/Flask, Ruby/Rails, databases (MySQL/Postgres/MongoDB/Redis/Elasticsearch) and middleware (Docker/K8s/Jenkins/Grafana): fingerprint every layer and package version, map CVE advisories per component/module, and verify a live trigger."
 ---
 
 # Web Stack & Module CVE Testing (PHP / Apache / nginx / framework)
@@ -11,7 +11,7 @@ Companion to `recent-cve`, `exploit-db`, `metasploit`, `patch-diff`, `exposed-co
 
 **Never stop at the PHP version.** A stack has layers; any layer can be the vulnerable component:
 
-`OS/libc → web server (Apache/nginx/LiteSpeed/IIS) + its modules → PHP runtime/SAPI (php-fpm/mod_php/php-cgi) → PHP extensions → framework/CMS (Laravel/WordPress/Symfony/...) + composer/npm packages → app code`
+`OS/libc → web server (Apache/nginx/LiteSpeed/IIS) + its modules → runtime/SAPI (PHP/Node/Java/Python/Ruby/Go) → extensions/modules → framework/CMS/JS app (Laravel/WordPress/Next.js/Express/Django/Spring/...) → databases/middleware (MySQL/Postgres/MongoDB/Redis/Elasticsearch/Docker/K8s/...) → composer/npm/pip/gem packages → app code`
 
 Each layer needs its own fingerprint + CVE/advisory check, because a patched PHP core with an old `php-fpm`/`imagick`/`mod_http2` is still exploitable.
 
@@ -28,6 +28,33 @@ Each layer needs its own fingerprint + CVE/advisory check, because a patched PHP
 | Exposed files | `/.env`, `/.git`, `/server-status`, `/phpinfo.php`, `/backup`, source maps | leaks version/config/credentials |
 
 - Record *each* component with its exact version and evidence in a fact; do not collapse to "PHP 8.2".
+
+### Non-PHP / Node.js / Next.js / framework layers
+
+| Component | Fingerprint (passive first) | CVE / exploit class to check (map exact version) |
+|---|---|---|
+| **Node.js runtime** | `Server`/error stack (`node:internal`, `at async`), `X-Powered-By`, `process.version` leak in debug, `/package.json` | Node HTTP/HTTP2 request smuggling, permission model bypass, V8/llhttp DoS/RCE classes; runtime version from error/headers only if exposed |
+| **Express / Fastify / Koa / Hapi** | `X-Powered-By: Express`, 404/error body shape, `etag` style, `/package.json`/lockfile | framework middleware auth bypass, path traversal, body parser prototype pollution, `send`/`static` exposure |
+| **Next.js** | `x-powered-by: Next.js`, `/_next/static/<buildId>/...`, `__NEXT_DATA__`, `/_next/data/...json`, `x-nextjs-*`, build manifest | middleware auth bypass (CVE-2025-29927 class), image-optimization SSRF/DoS, SSR/cache poisoning, path traversal, source-map/`__NEXT_DATA__` leaks |
+| **React/Vue/Angular SPA** | JS bundles/source maps, API base URLs, `/_next/static`, `vite`/`webpack` chunks | client-side routing/auth bypass, exposed source maps/secrets, XSS in SSR hydration; server-side CVE only via its API/stack |
+| **npm dependencies** | `package.json`, `package-lock.json`, `node_modules` exposure, JS source maps | known package CVEs: prototype pollution (`lodash`, `serialize-javascript`), JWT (`jsonwebtoken`), SSRF (`axios`, `undici`), path traversal (`express`/`send`), template engines (`ejs`, `handlebars`, `pug`) |
+| **Java / Tomcat / Spring / Struts / JBoss / Weblogic / Jenkins** | `Server: Apache-Coyote`, `JSESSIONID`, `/actuator`, `/manager/html`, error pages, `X-Application-Context` | Spring4Shell/Spring Cloud Function, Log4Shell (JNDI callback via `oast_new`), Struts OGNL, Tomcat AJP/Manager/Ghostcat, Java deserialization (`ysoserial` classes), Jenkins script console |
+| **Python / Django / Flask / FastAPI / Werkzeug** | `Server: Werkzeug`, `csrftoken` (Django), `/admin`, `/docs`/`/openapi.json`, debug traceback pages | Django debug/secret key/deserialization, Werkzeug debug console RCE, path traversal, SSTI (Jinja2), Python package CVEs |
+| **Ruby / Rails / Rack** | `X-Runtime`, `_rails_session`, error pages | Rails dev mode console/RCE, deserialization, `rack` CVEs, secret_key_base leak |
+| **Go / other runtime** | `Server` headers, build info/debug `pprof` (`/debug/pprof`) | exposed pprof/expvar, middleware auth/path traversal, Go stdlib CVEs per version |
+| **API gateways / proxies** | `Server`, `Via`, `X-Envoy-*`, `Kong`/`Traefik` headers, admin ports | Kong/Traefik/Envoy/HAProxy admin API exposure, path normalization/auth bypass, HTTP smuggling |
+| **Databases / datastores** | port banners (`nmap -sV`), web UIs (phpMyAdmin/Adminer/Mongo Express/Redis Commander/Elasticsearch/Kibana), `/version`, `/health`, error pages | MySQL/MariaDB auth bypass/RCE classes, PostgreSQL `COPY PROGRAM`/RCE (needs SQLi/creds), MSSQL xp_cmdshell, MongoDB unauth, Redis unauth/`CONFIG SET` RCE, Elasticsearch scripting/RCE/unauth, ClickHouse HTTP interface, CouchDB admin party, Memcached unauth |
+| **DevOps / infra services** | Docker API `:2375/version`, Kubernetes API `:6443/version`, etcd/Consul, RabbitMQ management, Kafka, Prometheus/Grafana `/metrics` `/actuator` | Docker API unauth→host takeover, K8s anonymous/auth bypass, etcd key read, Jenkins/GitLab RCE chains, Grafana plugin/API auth bypass |
+
+- Probe management surfaces with harmless GET/HEAD first; a DB banner is an inferred fact until a query/API/auth action proves access. Active DB exploitation outside the app (direct port) is an operation against the database asset — keep it inside task scope/allowlist and use the `cloud-*`/`network-penetration-testing`/class skill.
+- `package.json`/`package-lock.json`/`composer.lock` exposure gives exact dependency versions — run per-package advisory lookup (npm/GitHub advisory for JS, Packagist for composer). A public source map (`*.js.map`) can reveal the exact API/routes/auth code.
+
+Quick passive pass (headers + common exposed files, one GET each):
+
+```bash
+python3 skills/web-stack-cve/scripts/stack_probe.py --url https://target.tld --impersonate chrome
+```
+Prints JSON: base headers, useful exposed paths (package.json/composer.lock/.env/server-status/Next build/_next, /actuator, /metrics, etc.) and stack hints. Use it to pick the layers to fingerprint with npm/Packagist advisories, `searchsploit`, and `nuclei` — exposed `package.json`/`package-lock.json`/`composer.lock` is the highest-value find for dependency CVEs.
 
 ## Phase 2: CVE lookup per component/module
 
@@ -50,8 +77,8 @@ Each layer needs its own fingerprint + CVE/advisory check, because a patched PHP
 
 ## Worker checklist
 
-- [ ] Each layer fingerprinted: web server, SAPI, PHP core, extensions, framework/packages (exact version + evidence)
-- [ ] Extensions/modules enumerated (phpinfo/composer/installed/behavior/headers), not just PHP version
+- [ ] Each layer fingerprinted: web server, runtime/SAPI (PHP/Node/Java/Python/Ruby), extensions/modules, framework/JS app packages, **databases/middleware/devops** (exact version + evidence)
+- [ ] Runtime + extensions/modules + package locks + DB/middleware/management surfaces enumerated (not just the language version)
 - [ ] CVE lookup per component/module with advisory URL and version-range check
 - [ ] `searchsploit`/`metasploit`/`nuclei` checked; custom template if preinstalled is stale
 - [ ] Live trigger proof for the vulnerable component; version-only = inferred fact
@@ -60,7 +87,8 @@ Each layer needs its own fingerprint + CVE/advisory check, because a patched PHP
 ## Penetration testing checklist
 
 - [ ] Web server + modules version fingerprinted
-- [ ] PHP SAPI (fpm/mod_php/cgi) + extensions + framework packages enumerated
+- [ ] Runtime/SAPI (PHP/Node/Next/Java/Python/Ruby/Go) + extensions/modules + framework packages enumerated
+- [ ] Databases (MySQL/Postgres/MariaDB/MongoDB/Redis/Elasticsearch/etc.) and middleware (Docker/K8s/etcd/RabbitMQ/Jenkins/Grafana) version/port/UI checked where exposed
 - [ ] Per-component CVE/advisory mapping and applicability verified
 - [ ] Configuration/misconfig CVEs checked (phpinfo, fpm path, exposed panels)
 - [ ] Impact measured; evidence carries fingerprint + live trigger
