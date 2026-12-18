@@ -81,6 +81,9 @@ services:
       ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-}
       # Optional OAST callback base URL (externally reachable panel origin) for oast_new/oast_poll.
       ARTEX_OAST_PUBLIC_URL: ${ARTEX_OAST_PUBLIC_URL:-}
+      # Shared browser: one persistent Chromium with live view + operator take-over (CAPTCHA/OTP/sign-in).
+      ARTEX_SHARED_BROWSER: ${ARTEX_SHARED_BROWSER:-false}
+      ARTEX_SHARED_BROWSER_LOCK_TIMEOUT: ${ARTEX_SHARED_BROWSER_LOCK_TIMEOUT:-}
       # Hierarchical run budgets: unset or 0 = unlimited (no change). See README.
       ARTEX_TASK_BUDGET_TOKENS: ${ARTEX_TASK_BUDGET_TOKENS:-}
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
