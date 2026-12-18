@@ -504,6 +504,7 @@ var builtinSkillVisibility = map[string][]string{
 	"firewall-cve":                {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"rce":                         {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"backdoor-shell":              {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"web-stack-cve":               {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"pivoting-tunneling":            {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"supply-chain":                  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"cloud-gcp":                     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
