@@ -27,6 +27,14 @@ Read the response headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-Rate
 
 Classify the key: is the limit per IP, per session, per account, per API key, or per route? The key decides the bypass.
 
+## Probe & adaptive client scripts
+
+```bash
+python3 skills/ratelimit-bypass/scripts/ratelimit_probe.py --url https://target/api/ping --n 40 --delay 0.25
+python3 skills/ratelimit-bypass/scripts/http_client.py --url https://target/api/x --impersonate chrome --cookie-jar /workspace/cookies.json --save-cookies
+```
+`ratelimit_probe.py` measures the threshold/window and prints a JSON summary (first block, RateLimit headers, recommended delay/rps). `http_client.py` is the adaptive client (Retry-After/backoff + cookie jar + optional XFF rotation) — use it for the actual probes.
+
 ## Phase 2: identity spoofing
 
 If the key is the client IP and the app trusts a header, the limit is free to reset.

@@ -44,6 +44,7 @@ func jsonResult(v any) (actool.Result, error) {
 func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.oastTools()...)
+	tools = append(tools, s.egressTool())
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // platform operation tools (create/edit skills/tools/MCP, for Auto)
 	custom, err := s.customTools()
@@ -650,6 +651,10 @@ func (s *Server) seedOrchestrationTools() {
 		schema, _ := json.Marshal(t.InputSchema())
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, oastAgents)
 	}
+	egressAgents, _ := json.Marshal(egressToolAgents())
+	et := s.egressTool()
+	egressSchema, _ := json.Marshal(et.InputSchema())
+	_ = s.m.PG().SeedTool(et.Name(), et.Description(), egressSchema, egressAgents)
 	for _, t := range s.platformTools() {
 		schema, _ := json.Marshal(t.InputSchema())
 		bindings := autoAgents

@@ -119,6 +119,13 @@ Never claim a Cloudflare bypass from a `200` alone. `cfprobe.py` scores a challe
 that returns `200` as `challenge`, not `pass`, exactly because that mistake is the one
 that sends a worker home with nothing.
 
+## Adaptive client (use this instead of hand-rolled curl loops)
+
+```bash
+python3 skills/waf-bypass/scripts/http_client.py --url https://target/path   --impersonate chrome --cookie-jar /workspace/cookies.json --save-cookies   --xff random --max-retries 4 --backoff-base 1.0
+```
+It uses curl_cffi (browser TLS/HTTP2), keeps a persistent cookie jar (cf_clearance/session), honours Retry-After on 403/429/503 with exponential backoff + jitter, and can rotate X-Forwarded-For per attempt. Body → stdout, status log → stderr. Exit 0 response, 1 still blocked, 2 transport error.
+
 ## Phase 3: encoding and syntax mutation
 
 Only after the fingerprint names the rule class. Each line is one hypothesis; keep the ones that return 200 with the payload reflected or executed.
