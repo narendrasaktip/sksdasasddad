@@ -41,7 +41,7 @@ type DockerConfig struct {
 // workerLayout is bumped whenever the worker's mount layout changes, so a
 // runner upgrade rebuilds workers instead of reusing containers that still
 // carry the old binds. scopeHash covers scope only, not paths.
-const workerLayout = 2
+const workerLayout = 3
 
 type taskContainers struct {
 	taskID    string
@@ -776,6 +776,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
 			"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
 			"ARTEX_EGRESS_READY_FILE=/audit/proxy.ready",
+			"ARTEX_DNS_LISTEN=:53",
 		}
 		if b.cfg.EgressUserAgent != "" {
 			proxyEnv = append(proxyEnv, "ARTEX_EGRESS_USER_AGENT="+b.cfg.EgressUserAgent)
@@ -807,9 +808,9 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			"HostConfig": map[string]any{
 				"ReadonlyRootfs": true,
 				"CapDrop":        []string{"ALL"},
-				// naabu/masscan need raw sockets for SYN scans; without it they
-				// fail with "operation not permitted" and look like a broken tool.
-				"CapAdd":      []string{"NET_RAW"},
+				// NET_BIND_SERVICE: the policy-enforcing DNS resolver binds :53
+				// inside the proxy container (task network's only resolver).
+				"CapAdd":      []string{"NET_BIND_SERVICE"},
 				"SecurityOpt": []string{"no-new-privileges:true"},
 				"PidsLimit":   int64(128),
 				"Memory":      int64(256 << 20),
@@ -845,8 +846,20 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	// Create worker container strictly matching CONTRACT.md §4.
 	if tc.workerID == "" {
 		b.removeContainer(ctx, workerName)
-		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
-		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
+		proxyIP, haveIP := b.containerIP(ctx, tc.proxyID, netName)
+		proxyHost := proxyIP
+		if !haveIP || proxyHost == "" {
+			// Fail closed on the network anyway: the worker is NOT attached to the
+			// egress network, so a missing proxy IP only breaks DNS/egress (tools
+			// error) — it cannot silently fall back to direct egress.
+			log.Printf("[runner] egress proxy %s has no inspectable address on %s; worker will lack DNS", tc.proxyID, netName)
+			proxyHost = proxyName
+		}
+		// The worker sits only on the internal task network; the proxy container
+		// is its only route out (HTTP/SOCKS) and its only DNS resolver (DNSServer
+		// enforces the same scope policy). No direct egress network, no bypass.
+		proxyURL := fmt.Sprintf("http://%s:%d", proxyHost, DefaultProxyPort)
+		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyHost, DefaultSocksPort)
 		workerSpec := map[string]any{
 			"Image":      b.cfg.WorkerImage,
 			"Cmd":        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
@@ -891,9 +904,9 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			"HostConfig": map[string]any{
 				"ReadonlyRootfs": true,
 				"CapDrop":        []string{"ALL"},
-				// naabu/masscan need raw sockets for SYN scans; without it they
-				// fail with "operation not permitted" and look like a broken tool.
-				"CapAdd":      []string{"NET_RAW"},
+				// NET_RAW is opt-in (ARTEX_WORKER_NET_RAW=1): naabu/masscan SYN
+				// scans need it, but a raw socket also enables packet sniffing/
+				// spoofing on the task bridge. Default off = connect scans only.
 				"SecurityOpt": []string{"no-new-privileges:true"},
 				"PidsLimit":   int64(512),
 				"Memory":      int64(2 << 30),
@@ -921,19 +934,17 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"NetworkMode": netName,
 			},
 		}
+		if proxyIP != "" {
+			workerSpec["HostConfig"].(map[string]any)["Dns"] = []string{proxyIP}
+		}
+		if strings.EqualFold(strings.TrimSpace(os.Getenv("ARTEX_WORKER_NET_RAW")), "1") {
+			workerSpec["HostConfig"].(map[string]any)["CapAdd"] = []string{"NET_RAW"}
+		}
 		wid, err := b.createContainer(ctx, workerName, workerSpec)
 		if err != nil {
 			return nil, err
 		}
 		if err := b.startContainer(ctx, wid); err != nil {
-			b.removeContainer(ctx, wid)
-			return nil, err
-		}
-		// Also attach the worker to the egress network so Docker's embedded DNS
-		// can reach a real upstream: a fully internal task network has no DNS
-		// route, so every tool dies on "DNS resolution failed". HTTP still goes
-		// through the egress proxy via *_PROXY; direct egress is only a fallback.
-		if err := b.connectNetwork(ctx, b.cfg.EgressNet, wid); err != nil {
 			b.removeContainer(ctx, wid)
 			return nil, err
 		}

@@ -61,6 +61,15 @@ func main() {
 	httpAddr := fmt.Sprintf(":%d", httpPort)
 	socksAddr := fmt.Sprintf(":%d", socksPort)
 	log.Printf("[egress-proxy] task=%s http=%s socks5=%s domains=%d cidrs=%d", taskID, httpAddr, socksAddr, len(domains), len(cidrs))
+	if dnsAddr := strings.TrimSpace(os.Getenv("ARTEX_DNS_LISTEN")); dnsAddr != "" {
+		dnsSrv := &sandbox.DNSServer{Policy: policy}
+		go func() {
+			if derr := dnsSrv.ServeDNS(ctx, dnsAddr); derr != nil && ctx.Err() == nil {
+				log.Printf("[egress-proxy] dns server on %s stopped: %v", dnsAddr, derr)
+			}
+		}()
+		log.Printf("[egress-proxy] dns=%s (policy-enforcing resolver for the task network)", dnsAddr)
+	}
 	if err := proxy.ListenAndServe(ctx, httpAddr, socksAddr); err != nil {
 		log.Fatalf("[egress-proxy] failed: %v", err)
 	}
