@@ -666,6 +666,10 @@ func (s *Server) seedOrchestrationTools() {
 			// operator input requests are an executor concern (captcha/OTP walls)
 			bindings = json.RawMessage(`["worker","pentest","exploit"]`)
 		}
+		if t.Name() == "create_custom_tool" || t.Name() == "update_custom_tool" {
+			// planner may register a tool the image lacks; custom-tools skill explains when
+			bindings = json.RawMessage(`["auto","planner"]`)
+		}
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
 	}
 	s.refreshBuiltinToolSchemas()
@@ -674,6 +678,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
 	s.seedPlannerCreateSkillBinding() // create_skill/update_skill_file onto planner (one-time)
+	s.seedPlannerCustomToolBinding() // create_custom_tool/update_custom_tool onto planner (one-time)
 	s.seedCompanyScopeRebind()
 	s.seedWorkerReadToolsUnbind()  // list_facts/list_companies/list_worker_traces unbound from worker's defaults (one-time)
 	s.seedWorkerReadbackRebind()   // repairs an old migration's wrong removal: re-binds search_all_worker_traces/get_worker_trace/node_detail back onto worker (one-time)
@@ -1577,6 +1582,21 @@ func (s *Server) seedPlannerCreateSkillBinding() {
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"create_skill", "update_skill_file"}); err != nil {
 		log.Printf("[planner] create_skill default binding failed: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedPlannerCustomToolBinding binds create_custom_tool/update_custom_tool onto
+// the planner ONCE (flag-guarded): when the image lacks a tool the planner can
+// register it persistently instead of recreating a skill/script per task.
+func (s *Server) seedPlannerCustomToolBinding() {
+	const flag = "planner_custom_tool_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"create_custom_tool", "update_custom_tool"}); err != nil {
+		log.Printf("[planner] custom tool binding failed: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")

@@ -500,6 +500,7 @@ var builtinSkillVisibility = map[string][]string{
 	"dorking":                       {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"cloudflare-clearance":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"recent-cve":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"custom-tools":                 {"pentest", "worker", "exploit", "planner", "mainagent"},
 	"captcha-challenge":           {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"ssrf":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"deserialization":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
