@@ -2055,6 +2055,13 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				}
 			}
 		}
+		// Quality gate: a high/critical worker finding must carry reproducible
+		// proof — structured reproduction or at least one bound traffic_ref.
+		// A bare summary/evidence string from a cheap model is not enough for the
+		// severity level it claims. Lower severities and chat agents stay as before.
+		if sev := strings.ToLower(strings.TrimSpace(a.Severity)); (sev == "critical" || sev == "high") && isWorkerRun(t.worker) && len(repro) <= 2 && len(refs) == 0 {
+			return actool.Errorf(fmt.Sprintf("report_finding refused for %s finding: supply verifiable evidence — either the structured reproduction object (entry_point, prerequisites, steps[{request,response}]) or at least one verified traffic_refs entry (from traffic_search/traffic_get). Without reproduction or bound traffic a high/critical finding cannot be reproduced or proven; record an inferred fact with record_fact if the effect was not triggered.", sev)), nil
+		}
 		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale, Reproduction: repro}
 		// Advisory dedup (agent/triage.go): a decision model answers "same defect as
 		// an already registered finding?" in one small request instead of a

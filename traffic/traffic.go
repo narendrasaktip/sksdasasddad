@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -2887,7 +2888,61 @@ func (t *Traffic) Tools() []actool.CoreTool {
 		},
 	})
 
-	return []actool.CoreTool{search, get, blob, messages}
+	replay := actool.Build(actool.Spec{
+		Name:        "traffic_replay",
+		Description: "Replay one HTTP request through the recording proxy and return the live response (status/headers/raw). Use it to verify a finding or reproduce a PoC without rebuilding the request by hand. The request is recorded as new traffic like any other. Body up to 8MB; 60s timeout.",
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"method":      map[string]any{"type": "string", "description": "HTTP method (GET/POST/...)"},
+				"url":         map[string]any{"type": "string", "description": "absolute URL including scheme and host"},
+				"headers":     map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "value": map[string]any{"type": "string"}}, "required": []any{"name"}}, "description": "request headers as [{name,value}], duplicates allowed"},
+				"body":        map[string]any{"type": "string", "description": "request body as text (or base64 when body_base64=true)"},
+				"body_base64": map[string]any{"type": "boolean", "description": "true when body is base64-encoded binary"},
+				"apply_rules": map[string]any{"type": "boolean", "description": "apply configured rewrite rules to this replay (default false)"},
+			},
+			"required": []any{"method", "url"},
+		},
+		ReadOnly:    func(json.RawMessage) bool { return false },
+		Permissions: allow,
+		Run: func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
+			if t == nil || t.db == nil {
+				return actool.Errorf("traffic replay unavailable: capture proxy is not running"), nil
+			}
+			var a struct {
+				Method     string         `json:"method"`
+				URL        string         `json:"url"`
+				Headers    []ReplayHeader `json:"headers"`
+				Body       string         `json:"body"`
+				BodyBase64 bool           `json:"body_base64"`
+				ApplyRules bool           `json:"apply_rules"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid replay input: " + err.Error()), nil
+			}
+			payload := []byte(a.Body)
+			if a.BodyBase64 {
+				decoded, err := base64.StdEncoding.DecodeString(a.Body)
+				if err != nil {
+					return actool.Errorf("body is not valid base64: " + err.Error()), nil
+				}
+				payload = decoded
+			}
+			cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			defer cancel()
+			res, err := t.Replay(cctx, ReplayRequest{Method: a.Method, URL: a.URL, Headers: a.Headers, Body: payload, ApplyRules: a.ApplyRules})
+			if err != nil {
+				return actool.Errorf("replay failed: " + err.Error()), nil
+			}
+			out, _ := json.Marshal(map[string]any{
+				"status": res.Status, "headers": res.Headers, "raw": res.Raw,
+				"duration_ms": res.DurationMS, "truncated": res.Truncated, "recorded": res.Recorded,
+			})
+			return actool.Text(string(out)), nil
+		},
+	})
+
+	return []actool.CoreTool{search, get, blob, messages, replay}
 }
 
 // SeedToolMetas returns the traffic tools built on a ZERO receiver, for seeding the

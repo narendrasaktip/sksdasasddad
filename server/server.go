@@ -62,7 +62,8 @@ type Server struct {
 	sandboxMode   string
 	sandboxClient SandboxClient // result of the startup isolation self-test (isolation.go); zero when not run
 
-	chatBridges *chatBridgeRunner // inbound chat bridges (issue #5); nil without PostgreSQL
+	chatBridges *chatBridgeRunner
+	oast        *oastStore // in-memory OAST callback hits (oast_new/oast_poll) // inbound chat bridges (issue #5); nil without PostgreSQL
 
 	// browser is the shared Chromium the operator can watch and take over
 	// (sharedbrowser.go); nil when turned off (-shared-browser=false).
@@ -224,6 +225,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		capByProfile:   map[int64]*llmpool.Pool{},
 		taskAgents:     map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
 		loginLimit: newLoginLimiter(time.Now), pwdLimit: newLoginLimiter(time.Now)}
+	s.oast = newOASTStore()
 	s.llmHealth, s.llmHealthSync = newLLMHealthRegistry(ctx, m.pg)
 	for _, o := range opts {
 		o(s)
@@ -834,6 +836,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
 
+	mux.HandleFunc("/api/oast/cb/", s.oastCallback) // public OAST callback (no JWT)
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/ready", s.ready)
 	mux.HandleFunc("GET /api/stats", s.stats)
@@ -4135,6 +4138,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"noise_profile": egress.CurrentProfile().Name,
 		// Stealth mode switch (random UA/header rewrite rule + quiet pacing).
 		"stealth_mode": s.m.pg.GetBool(settingStealthMode, false),
+		// OAST callback base URL (externally reachable panel URL for blind callbacks).
+		"oast_public_url": s.oastPublicURL(),
 	}
 }
 
@@ -4226,6 +4231,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NoiseProfile *string `json:"noise_profile"`
 		// Stealth mode: random browser UA/header rewrite rule + quiet pacing.
 		StealthMode *bool `json:"stealth_mode"`
+		// OAST callback base URL (externally reachable panel URL for blind callbacks).
+		OASTPublicURL *string `json:"oast_public_url"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -4247,6 +4254,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.StealthMode != nil {
 		if err := s.applyStealthSetting(*req.StealthMode, false); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.OASTPublicURL != nil {
+		if err := s.m.pg.SetSetting("oast_public_url", strings.TrimSpace(*req.OASTPublicURL)); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
