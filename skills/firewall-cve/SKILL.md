@@ -1,93 +1,110 @@
 ---
 name: firewall-cve
-description: "Invoke when a WAF/CDN/edge firewall (Cloudflare, FortiGate/FortiWeb, F5 BIG-IP, Citrix ADC, Check Point, Palo Alto, pfSense, etc.) is fingerprinted: identify product+version, search its CVEs/advisories, test the applicable exploit path (bypass only when no CVE). Covers device discovery, version fingerprint, CVE lookup via web_search/exploit-db/metasploit/nuclei, and live trigger proof."
+description: "Invoke when a WAF/CDN/edge firewall is fingerprinted: WAF payload bypass is the mandatory default path; optional firewall-device scanning and CVE exploitation require explicit human approval via ask_operator first. Covers fingerprinting the device, vendor/product CVE lookup (web_search/exploit-db/metasploit/nuclei), and live trigger proof."
 ---
 
-# Firewall / WAF CVE Hunting
+# Firewall / WAF Testing: Bypass First, CVE Exploit Only With Approval
 
-Companion to `waf-bypass`, `recent-cve`, `exploit-db`, `metasploit` and `dorking`. One fingerprint can yield two paths: **(A) CVE exploit** of the firewall device itself, or **(B) WAF payload bypass** when no exploitable CVE applies. Decide from the fingerprint which path is real — do not run payload mutations against a device with a public pre-auth RCE and ignore the CVE, and do not chase arbitrary CVEs on a CDN edge that exposes no versioned panel.
+Companion to `waf-bypass`, `cloudflare-clearance`, `recent-cve`, `exploit-db`, `metasploit` and `dorking`.
 
-## Phase 1: fingerprint the device (not just "Cloudflare")
+Two paths from one fingerprint:
 
-- `wafw00f`, `nuclei -u URL -t /opt/nuclei-templates/http/technologies/`, `whatweb`, `frameworks`; read `Server`, `cf-ray`, `x-sucuri-id`, `x-akamai-*`, `x-iinfo`, `x-fw-*`, cookies (`FORTIWAFSID`, `BIGipServer`, `wwwedge`, `TS01*`), block-page template and error code.
-- Probe device-specific management surfaces (paths are harmless GET/HEAD fingerprinting; a state-changing or auth-bypass probe is an exploit step and needs the approval gate below):
+- **A. Bypass (mandatory/default, no approval gate beyond scope):** defeat the WAF rule/challenge and reach the application — always attempt this; it is the core deliverable for the engagement.
+- **B. Firewall device scan / CVE exploit (optional, requires explicit human approval):** fingerprint the appliance, search its CVEs, and trigger an exploit only after `ask_operator` approves. Active device scanning (panel probing beyond passive WAF fingerprint, port scan, nuclei CVE template run against the device, version-enumeration login/nuclei probe) also needs approval, not just the exploit trigger.
 
-| Product / family | Fingerprint paths / signals | Typical CVE/exploit class (validate exact version+advisory) |
+Do not stall the engagement on the approval: if approval is denied or unavailable, continue with path A (bypass).
+
+## Approval matrix
+
+| Action | Approval needed? |
+|---|---|
+| Read response headers / block page / `wafw00f` / passive `GET` to the site being tested, classify WAF vs challenge vs rule | No — part of normal bypass fingerprint |
+| Payload bypass ladder (`waf-bypass`), TLS impersonation (`http_client.py`/`cfprobe.py`), clearance/clearance harvesting, origin discovery/cert-SAN lookup | No — default bypass path (stay in task scope/rate budget) |
+| `searchsploit` / `web_search` / `nuclei` template lookup for the device CVE (passive knowledge lookup) | No |
+| **Active firewall-device scan**: device-specific panel probing beyond passive banner/header, `nuclei -t cves/` against the device, port/version scan of the appliance (`nmap`, management port discovery), login attempts on the appliance | **Yes — ask_operator first** |
+| **CVE exploit trigger**: auth bypass request, RCE payload, path traversal read, DoS/probe that changes state, VPN/admin login attempt | **Yes — ask_operator; one approval per exploit action** |
+
+Before any active device scan or exploit:
+1. Assemble a short brief: device vendor/model/version, CVE + advisory URL, version-range match, what the scan/exploit will run (one copy-pasteable command/URL), expected effect, reversibility, blast radius (shared production edge may lock out admins or drop traffic).
+2. Call `ask_operator` with that brief and wait for an explicit **approved** reply. One action per request; do not batch.
+3. Denied / timed out / no operator: **do not scan or exploit**. Record an inferred fact (device/version/CVE lead, blocked on operator approval) and continue path A bypass.
+4. After approval: run the minimal trigger first (read-only proof where possible: auth-bypass read, `id`/`hostname` output), record the approval reply + exact request/response in evidence, stop at the first proof, and report the approval basis in the finding ("executed-live with operator approval").
+5. Do not repeat an approved exploit without a fresh approval if the first attempt had side effects; never run destructive appliance actions.
+
+## Phase 1: lightweight fingerprint for bypass (always)
+
+Classify what is in front of the app — not just the vendor name:
+
+- `wafw00f -a URL`, `curl -sI`, block-page template/error code, cookies (`FORTIWAFSID`, `BIGipServer*`, `TS01*`, `XSRF-TOKEN`?), headers (`cf-ray`, `cf-mitigated`, `x-sucuri-id`, `x-iinfo`, `x-akamai-*`, `x-fw-*`, `X-WA-Info`, `Server`).
+- Three-layer split (see `waf-bypass`): TLS/HTTP2 fingerprint block → `cfprobe.py`/`http_client.py`; JS/Turnstile challenge → `cloudflare-clearance`/`captcha-challenge`; payload rule block → payload bypass ladder.
+- Keep the exact version/banner evidence in a fact only when it is visible from passive response headers/HTML (no active device scan without approval).
+
+## Phase 2: device-specific surfaces (active probing needs approval)
+
+Passive knowledge of common fingerprints (paths below are what to check **after approval**, or when you already see the device from a normal app response):
+
+| Vendor / product family | Fingerprint signals / management surfaces | Typical CVE class (validate exact version + advisory) |
 |---|---|---|
-| FortiGate (FortiOS) | `/login`, `/remote/login`, `/remote/fgt_lang?lang=`, `/sslvpn/`, `FORTIWAFSID` | SSL-VPN pre-auth RCE / auth bypass, path traversal in web UI |
-| FortiWeb | `/login`, `/login?redir=`, `FortiWeb` banner | management auth bypass / pre-auth RCE |
-| FortiProxy / FortiManager / FortiAnalyzer / FortiMail | `/login`, `/p/`, management port | appliance auth bypass / RCE / deserialization |
-| F5 BIG-IP (LTM/APM/ASM) | `/tmui/`, `/mgmt/tm/util/bash`, `BIGipServer*`, `X-WA-Info` | TMUI/icontrol RCE, config/credential leak, HTTP/2 DoS |
-| Citrix ADC / NetScaler | `/vpn/index.html`, `/logon/LogonPoint/`, `/gw/` | path traversal, session token leak, auth bypass |
-| Palo Alto PAN-OS / GlobalProtect | `/global-protect/login.esp`, `PAN-OS` banner | GlobalProtect cmd injection, auth bypass; Expedition appliance |
-| Check Point Quantum / Security Gateway | `/login`, `/cgi-bin/`, `CheckPoint` header | info disclosure/auth bypass, VPN portal flaws |
-| Cisco ASA / FTD / AnyConnect | `/webvpn/`, `/+CSCOE+/`, ASDM `/admin/` | WebVPN pre-auth RCE/DoS, auth bypass |
-| SonicWall SonicOS | `/auth.html`, `/cgi-bin/welcome`, `SonicWall` | SSL-VPN auth bypass / pre-auth RCE |
-| Sophos XG / Firewall | `/webconsole/`, `/userportal/`, `Sophos` | pre-auth RCE/auth bypass in portal |
-| pfSense / OPNsense | `/`, `/login`, `/diag_backup.php` | auth bypass, command injection in package/UI |
-| Juniper SRX / J-Web | `/`, J-Web login banner | J-Web auth/command injection |
-| Barracuda (CloudGen/ESG) | `/`, Barracuda login, `/cgi-mod/` | ESG auth bypass/RCE, CloudGen portal flaws |
-| WatchGuard Firebox | `/`, `/auth/` | management portal auth bypass/RCE |
-| WAF software: ModSecurity/CRS, nginx/Plus, HAProxy, Traefik | `Server`, `X-Powered-By`, error pages | rule bypass (CRS version), request smuggling, path normalization — usually no device CVE |
-| CDN/cloud edges: Cloudflare, Akamai, AWS WAF, Imperva/Incapsula, Sucuri | `cf-ray`, `x-akamai-*`, `x-iinfo`, `x-sucuri-id` | no host version to exploit: WAF-rule bypass / origin discovery / clearance (`waf-bypass`, `cloudflare-clearance`); Cloudflare edge "CVE" is not a host RCE target |
+| **Fortinet FortiGate (FortiOS)** | `/remote/login`, `/remote/fgt_lang?lang=`, `/sslvpn/`, `FORTIWAFSID`, `FortiGate` login title | SSL-VPN pre-auth RCE/auth bypass, path traversal, admin session flaws |
+| **FortiWeb** | `/login`, `/login?redir=`, `FortiWeb` banner | management auth bypass / pre-auth RCE |
+| **FortiProxy / FortiManager / FortiAnalyzer / FortiMail / FortiSandbox / FortiAuthenticator / FortiNAC** | `/login`, `/p/`, `/api/v1/`, vendor portal titles | appliance auth bypass / RCE / deserialization / admin API flaws |
+| **F5 BIG-IP (LTM/APM/ASM/AFM/VCMP), F5 Distributed Cloud** | `/tmui/`, `/mgmt/tm/util/bash`, `BIGipServer*`, `X-WA-Info`, `TS*` cookies | TMUI/icontrol RCE, config/credential leak, HTTP/2 DoS, APM auth bypass |
+| **Citrix NetScaler ADC / Gateway / VPX** | `/vpn/index.html`, `/logon/LogonPoint/`, `/gw/`, `NSC_*` cookies | path traversal, session token leak, auth bypass, VPN portal RCE |
+| **Palo Alto PAN-OS / GlobalProtect / Prisma / Expedition** | `/global-protect/login.esp`, `PAN-OS` banner, `/php/`, Expedition login | GlobalProtect cmd injection, auth bypass, Expedition config takeover |
+| **Check Point Quantum Security Gateway / Management / Mobile Access / Harmony** | `/login`, `/cgi-bin/`, `CheckPoint` headers, VPN portal | info disclosure/auth bypass, VPN portal flaws, management API bugs |
+| **Cisco ASA / FTD / Firepower Management Center / AnyConnect / WebVPN** | `/webvpn/`, `/+CSCOE+/`, `/admin/` (ASDM), `/api/fmc_config` | WebVPN pre-auth RCE/DoS, auth bypass, FMC API auth bypass |
+| **SonicWall SonicOS / NSa / NSsp / Global Management** | `/auth.html`, `/cgi-bin/welcome`, `SonicWall` title | SSL-VPN auth bypass, pre-auth RCE, management portal flaws |
+| **Sophos XG / UTM / Firewall / Central** | `/webconsole/`, `/userportal/`, `Sophos` banner | portal pre-auth RCE/auth bypass, firewall rule bypass |
+| **pfSense / OPNsense** | `/`, `/login`, `/diag_backup.php`, `/xmlrpc.php` | auth bypass, command injection in UI/package, config leak |
+| **Juniper SRX / J-Web / vSRX / Junos Space** | J-Web login banner, `/`, `/cgi-bin/` | J-Web auth/command injection, appliance info disclosure |
+| **Barracuda CloudGen Firewall / ESG / WAF / Load Balancer** | Barracuda login, `/cgi-mod/`, `/`, `barra` cookies | ESG auth bypass/RCE, CloudGen portal flaws, WAF rule bypass |
+| **WatchGuard Firebox / Fireware / Dimension** | `/`, `/auth/`, `WatchGuard` banner | management portal auth bypass/RCE, VPN flaws |
+| **Radware AppWall / DefensePro / Alteon** | `X-RDWR-*`, Radware block page, portal | appliance auth bypass / management API flaws |
+| **A10 Thunder CFW / ADC, Array Networks AG/vAPV, Kemp/LoadMaster (Progress)** | `/`, `THUNDER`/`Array`/`Kemp` headers | management auth bypass/RCE, load-balancer config leak |
+| **Sangfor NGAF / aCloud, Hillstone SG-6000, Huawei USG/Eudemon, Zyxel ZyWALL, D-Link/Netgear/Ubiquiti/MikroTik devices** | vendor login pages, default management ports, `Server`/`WWW-Authenticate` banners | pre-auth RCE/auth bypass/CVE in admin UI, default credentials |
+| **Imperva SecureSphere / Cloud WAF, Sucuri, Akamai Kona/App&API, Cloudflare WAF/Bot, AWS WAF/Shield, Azure WAF/Front Door, Google Cloud Armor, Fastly, Zscaler ZIA/ZPA** | CDN edge headers (`cf-ray`, `x-iinfo`, `x-akamai-*`, `x-sucuri-id`, `x-cdn`, `via`), challenge/block page | cloud edge has no host version to exploit — WAF-rule bypass / clearance / origin discovery; do not chase random Cloudflare CVEs |
+| **Software WAF/reverse proxy: ModSecurity/CRS, nginx/Plus, OpenResty, Envoy/Istio, Kong, HAProxy, Traefik, Varnish, Apache mod_security** | `Server`, error pages, CRS error ID, `X-Powered-By` | CRS version rule bypass, path normalization/request smuggling, admin API flaws — usually no device CVE |
 
-- Get exact version/banner from HTML/JS/headers/TLS cert; record it in a fact with the source line.
-- A version banner is only a lead: confirm the device model + version range in the vendor PSIRT/advisory before calling a CVE applicable.
+## Phase 3: CVE lookup (passive; allowed without approval)
 
-## Phase 2: CVE lookup (once product + version known)
+1. `web_search` exact product+version+CVE/advisory: NVD/GHSA, vendor PSIRT (Fortinet PSIRT, F5 K-articles, Citrix, Palo Alto, Cisco, SonicWall, Sophos, Check Point, Juniper, Barracuda, WatchGuard...), public writeups. Cite URL.
+2. `exploit-db`: `searchsploit --id "<product> <version>"` / `searchsploit --cve <CVE>`; `metasploit` `use ...; check` (not `run` until approved).
+3. `nuclei -u URL -t /opt/nuclei-templates/cves/` is an **active device scan — only after approval**; passive template lookup in the local directory is fine.
+4. Map exact version range → applicability (pre-auth vs post-auth, model, management port reachable). Version match alone is an inferred fact; only a live trigger is a finding.
 
-1. `web_search` exact product + version + CVE/advisory: NVD/GHSA, vendor PSIRT (Fortinet PSIRT, F5 K-articles, Citrix advisories), public writeups. Cite URL.
-2. `exploit-db`: `searchsploit --id "<product> <version>"` / `searchsploit --cve <CVE>`; `metasploit` module check (`use ...; check`).
-3. `nuclei -u URL -t /opt/nuclei-templates/cves/` (or write a small template for the version/response marker if the preinstalled set predates it).
-4. Map version range → applicability (pre-auth vs post-auth, appliance model, reachable management port). A version match alone is inferred; only the live trigger is a finding.
+## Phase 3A: CVE exploit path (only after approval)
 
-## Human approval gate (REQUIRED before any exploit attempt)
+- Approval gate as above; one action per `ask_operator`.
+- Common high-yield classes: FortiGate SSL-VPN pre-auth RCE/auth bypass/path traversal; FortiWeb management auth bypass/RCE; F5 TMUI/icontrol RCE/config leak; Citrix ADC traversal/auth bypass; Palo Alto GlobalProtect cmd injection; Check Point auth bypass; Cisco ASA/WebVPN pre-auth; SonicWall SonicOS auth bypass; Sophos XG portal; pfSense/OPNsense UI cmd injection.
+- Minimal proof first (`id`/`hostname`/read config), record approval reply + request/response, bind traffic/reproduction, `record_capability` if a foothold/credential is gained.
+- No destructive appliance action (no reboot, no config write, no service restart).
 
-Fingerprinting, version checks, `wafw00f`, `searchsploit`, `nuclei` version templates, `web_search` and read-only `GET/HEAD` are allowed. **Any CVE exploit trigger — auth bypass request, RCE payload, path traversal read, DoS/probe that changes state, VPN/admin login attempt — requires explicit operator approval first** (an appliance bug can drop the customer's edge, lock out admins or brick management).
+## Phase 3B: bypass path (mandatory default)
 
-Before triggering:
-1. Assemble a short brief for the operator: device (vendor/model/version), CVE + advisory URL, affected version range match, exploit path/preconditions, expected effect and reversibility, blast radius (this device may be shared production), the single test command/URL you will run.
-2. Call `ask_operator` with that brief + the one copy-pasteable check command; wait for an explicit **approved** reply. Do not batch multiple exploits into one request.
-3. If approval is denied, times out, or no operator is available: do **not** run the exploit. Record an inferred fact (device+version+CVE match, blocked on operator approval) and continue with the read-only `waf-bypass` path.
-4. After approval, run the **minimal** trigger first (read-only proof where possible: auth-bypass read, `id`/`hostname` output), record the approval reply + exact request/response in evidence, and stop at the first proof.
-5. State the approval basis in `report_finding` (executed-live with operator approval) and never re-run without a new approval if the first attempt had side effects.
-
-## Phase 3A: CVE exploit path (device reachable, operator approved)
-
-- Prefer the minimal read/proof trigger (auth bypass → read config/admin page; RCE → `id`/`hostname` only first).
-- Common high-yield classes to check per vendor: FortiGate SSL-VPN pre-auth RCE / auth bypass, path traversal in web UI; FortiWeb auth bypass/RCE on management UI; F5 BIG-IP TMUI/icontrol RCE and config leak; Citrix ADC path traversal / auth bypass; Palo Alto GlobalProtect command injection; pfSense/OPNsense known auth/exec CVEs.
-- Respect scope: management interface, SSL-VPN portal and appliance APIs are separate surfaces; do not restart/crash the appliance. If the exploit writes to config or creates a session, record the object id and cleanup path.
-- Proof: request + response showing auth bypass/admin data or command output; bind traffic + `reproduction`; `record_capability` if a foothold/credential is gained.
-
-## Phase 3B: no applicable CVE → bypass path
-
-- Fall back to `waf-bypass` (classify block: TLS/JS challenge vs rule vs rate) and `cloudflare-clearance` for clearance; use `http_client.py` / `cfprobe.py`.
-- Origin discovery (`crt.sh`, subdomain candidates, `--resolve`, alternate ports) often removes the device entirely — that is a separate finding from the WAF bypass.
-- Stay inside the engagement's rate budget; a WAF ban costs more than a slow run.
+- Fall back to `waf-bypass`: classify the block (TLS/HTTP2 fingerprint vs JS challenge vs rule vs rate), use `http_client.py` / `cfprobe.py` / `cloudflare-clearance`.
+- Origin discovery (`crt.sh`, candidate subdomains, `--resolve`, alternate ports) often removes the device — separate finding from the WAF bypass.
+- Payload ladder + encoding + clearance; stay inside task scope and rate budget; one host at a time.
 
 ## Evidence / reporting
 
-- Fingerprint evidence (header/body/version line + source), CVE id + advisory URL + version range match, and the live trigger output or bypass request/response.
-- Distinguish: "WAF detected" (note), "version matches CVE" (inferred fact), "triggered live" (finding). Never merge device CVE with application finding without separate evidence.
+- Fingerprint evidence (header/body/version line + source), CVE id + advisory URL + version-range match, approval reply if any, and the live trigger output or bypass request/response.
+- Distinguish: "WAF detected" (note), "version matches CVE" (inferred fact), "triggered live with operator approval" (finding). Never merge device CVE with an application finding without separate evidence.
 
 ## Worker checklist
 
-- [ ] Device product AND version fingerprinted (not just generic "WAF")
-- [ ] Device-specific panel/paths probed; version recorded with evidence
-- [ ] `web_search` exact product+version advisory/CVE; source URL cited
-- [ ] `searchsploit` / `metasploit` / `nuclei` checked for the CVE
-- [ ] Applicability (version range, preconditions, port) verified against the observed device
-- [ ] **Operator approval obtained via ask_operator before any exploit trigger; denial/timeout recorded as fact**
-- [ ] Minimal-impact trigger run after approval; approval reply + request/response in evidence
-- [ ] Live trigger proof captured; fallback to `waf-bypass` if no exploitable CVE or approval denied
+- [ ] **Bypass path attempted first / continuously** (payload/clearance/origin) — does not wait for approval
+- [ ] Passive fingerprint (headers/block page/wafw00f) done; device+version recorded when visible
+- [ ] If active device scan or exploit is wanted: `ask_operator` approval obtained first; denial/timeout recorded as fact and bypass continued
+- [ ] CVE lookup via `web_search` + `searchsploit`/`metasploit`; advisory URL cited; version-range/applicability checked
+- [ ] Exploit trigger minimal, after approval, approval reply + request/response in evidence
 - [ ] Traffic + reproduction bound; capability recorded if foothold
+- [ ] No destructive appliance action
 
 ## Penetration testing checklist
 
-- [ ] Fingerprint covers WAF/CDN AND any exposed appliance management surface
-- [ ] CVE mapping documented with fixed-range comparison and source
-- [ ] Pre-auth vs post-auth path identified; minimal-impact trigger tried first
-- [ ] Human approval gate (`ask_operator`) satisfied for every exploit attempt; refusal respected
-- [ ] Bypass path (origin discovery, encoding, clearance) tried only after CVE branch ruled out
-- [ ] No destructive appliance action; scope/ports respected
-- [ ] Evidence carries fingerprint, CVE/advisory, request/response and impact measurement
+- [ ] WAF/CDN classified and bypass path completed (payload ladder, clearance, origin)
+- [ ] Device product/version fingerprint documented with evidence
+- [ ] Optional device scan/exploit gated by explicit operator approval (one action per approval)
+- [ ] CVE mapped with fixed-range comparison and vendor advisory source
+- [ ] Pre-auth vs post-auth path identified; minimal-impact trigger tried first after approval
+- [ ] Impact measured; evidence carries request/response, approval reply and fingerprint
