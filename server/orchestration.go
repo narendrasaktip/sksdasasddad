@@ -666,10 +666,6 @@ func (s *Server) seedOrchestrationTools() {
 			// operator input requests are an executor concern (captcha/OTP walls)
 			bindings = json.RawMessage(`["worker","pentest","exploit"]`)
 		}
-		if t.Name() == "create_custom_tool" || t.Name() == "update_custom_tool" {
-			// planner may register a tool the image lacks; custom-tools skill explains when
-			bindings = json.RawMessage(`["auto","planner"]`)
-		}
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
 	}
 	s.refreshBuiltinToolSchemas()
@@ -677,8 +673,9 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedAutoGoalConstraintBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
-	s.seedPlannerCreateSkillBinding() // create_skill/update_skill_file onto planner (one-time)
-	s.seedPlannerCustomToolBinding() // create_custom_tool/update_custom_tool onto planner (one-time)
+	{
+		s.seedProposalOnlyUnbind()
+	} // report-only mode: planner/worker propose via propose_extension, never create active skill/tool
 	s.seedCompanyScopeRebind()
 	s.seedWorkerReadToolsUnbind()  // list_facts/list_companies/list_worker_traces unbound from worker's defaults (one-time)
 	s.seedWorkerReadbackRebind()   // repairs an old migration's wrong removal: re-binds search_all_worker_traces/get_worker_trace/node_detail back onto worker (one-time)
@@ -1570,7 +1567,25 @@ func (s *Server) seedPlannerDefaultBindings() {
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
+// seedProposalOnlyUnbind enforces report-only extension creation ONCE: the
+// planner (and worker, if ever bound) proposes skills/tools via propose_extension
+// and an operator/developer merges them; direct create_skill/update_skill_file/
+// create_custom_tool/update_custom_tool bindings are removed from planner.
+func (s *Server) seedProposalOnlyUnbind() {
+	const flag = "proposal_only_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	for _, key := range []string{"create_skill", "update_skill_file", "create_custom_tool", "update_custom_tool"} {
+		if err := s.m.pg.RemoveAgentFromTool("planner", key); err != nil {
+			log.Printf("[proposal-only] unbind planner from %s failed: %v", key, err)
+		}
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}
+
 // seedPlannerCreateSkillBinding binds create_skill + update_skill_file onto the
+
 // planner ONCE (guarded by a settings flag). Both are platform host tools seeded
 // to auto only; without the binding the planner cannot close a repeated skill
 // miss, which is the one place the backlog can be acted on. Fresh DBs need this

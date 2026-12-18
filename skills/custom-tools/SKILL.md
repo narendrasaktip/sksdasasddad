@@ -12,7 +12,7 @@ Companion to `api-recon`, `codeaudit` and `third-party-code-review`. A missing t
 1. **Already in the image**: `command -v <tool>` / `nuclei -l` / `python3 -c "import X"`. The worker healthcheck lists the shipped tools (nmap, nuclei, httpx, ffuf, dalfox, sqlmap, metasploit, bbot, chromium/playwright, ghidra client, ...).
 2. **One-off script**: write it in `/workspace` with Write/Bash and run it — enough for a single intent; no registration needed.
 3. **Install for this task**: see the rootfs install ladder below. Installed files live in `/workspace/.tools` / `/workspace/.pylibs` and are visible to every later Bash call in this task only.
-4. **Persistent custom tool**: only when the procedure repeats across intents/tasks — call `create_custom_tool` (or `update_custom_tool` to fix one). Tool kinds: `shell` (bash declaration), `command` (argv with parameter schema), `script` (python/shell with schema), `http` (native request with schema). Validate the schema and run the tool once before declaring done; never embed live credentials/secrets in the tool body.
+4. **Repeated need → report-only proposal**: call `propose_extension` (kind=skill or kind=tool, name, motivation, evidence, full draft, test_result), NOT create_skill/create_custom_tool. Those direct-create tools are disabled for planner/worker in report-only mode; the proposal is written to the task's `proposals/` report + a proposal fact, and an operator reviews it before a developer merges a real skill/tool. Draft must be complete (SKILL.md text or tool spec with schema/exec) and evidence concrete.
 5. **Still missing / install blocked**: record an inferred fact naming the missing tool + the block, and call `ask_operator` with one copy-pastable command if the operator can install it. Do not loop retrying.
 
 ## Worker install ladder (read-only rootfs; `/tmp` is noexec)
@@ -36,12 +36,11 @@ cd /tmp && apt-get download <pkg> && dpkg -x <pkg>*.deb /workspace/.tools
 - After installing, run `<tool> --version` / `-h` and record it; if a flag is unknown, `-h` once before guessing.
 - A custom tool registered from a worker/planner writes its script under the server data dir; the script runs with the executor's rights inside the task workspace, so it must not assume root or paste raw secrets into the command line.
 
-## Planner contract (create/update persistent tools and skills)
+## Planner/worker contract — report-only proposals
 
-- `planner` can call `create_skill` / `update_skill_file` to write a reusable SKILL.md + scripts under `/app/skills` (persistent across tasks). Use this when a procedure repeats or a skill miss recurs.
-- With `create_custom_tool` bound, `planner` can register a tool the image lacks: give a stable `key` (lowercase letters/digits/underscore, starts with a letter), `description`, `kind`, `agents`, the parameter `schema`, and `exec`. A placeholder/masked secret in `exec` is refused — enter it fresh.
-- `update_custom_tool` updates an existing non-system key; never edit a built-in system tool.
-- Verify the registered tool once (call it / test a dry-run) and record the result in a fact; otherwise it is a dead tool.
+- Planner and worker call `propose_extension` for a missing skill/tool. It writes `<data>/tasks/<id>/proposals/<date>-<kind>-<name>.md` and a `subtype=proposal` fact; it does NOT create an active skill or custom tool.
+- The draft must be self-contained: kind=skill → complete SKILL.md (frontmatter name/description + phases + bypass ladder + checklists); kind=tool → key, description, kind, agents, parameter schema, exec. Include evidence (commands/output/miss count) and test_result (what was and was not verified).
+- Operator reviews the proposal report, hands it to a developer/AI, and only then a human merges the skill/tool and pushes git. Do not ask for direct activation from the agent run.
 
 ## Worker checklist
 

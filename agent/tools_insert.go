@@ -813,6 +813,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// get goal_met (task completion belongs to the planner); a finished worker
 		// that keeps spinning burns a slot the frontier needs.
 		t.finishWork(),
+		t.proposeExtension(),
 		// The following tools are still [not given] to workers, reserved for
 		// planner/main (reading context, cross-work retrospection are planning duties; a
 		// worker only executes and writes back its single intent):
