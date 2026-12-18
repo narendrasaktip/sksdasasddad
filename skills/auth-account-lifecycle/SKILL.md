@@ -42,6 +42,26 @@ The full surface to enumerate before touching anything:
 - Throttling is frequently keyed on the **raw identifier string**: ` User@x.com`, uppercase, trailing space can reset the counter. Test 2-3 reformats of the same identifier against the limit; if the counter resets, that is a bypass measurement (document requests/attempts).
 - An existence oracle is not a finding alone; chain it into credential attack, takeover, or mass PII disclosure before reporting.
 
+## Email availability for registration (own mailboxes only)
+
+Registration needing an email address is an infrastructure problem, not a blocker. Use a mailbox the operator owns — never a stranger's address:
+
+| Option | How | Notes |
+|---|---|---|
+| **Catch-all domain** | own domain MX → catch-all inbox (`reg-<tag>@yourdomain.tld`) | best: unlimited unique addresses, not on disposable blocklists |
+| **Plus-alias** | `you+<tag>@gmail.com` / own domain | most validators treat it as a distinct string; Gmail delivers to the base inbox; some sites normalize dots/plus — test |
+| **Gmail dot trick** | `y.o.u@gmail.com` | only works when the site does not normalize dots; unreliable |
+| **Disposable mail API** | mail.tm / 1secmail / 10minutemail | fast, but many targets block known disposable domains; check before relying |
+| **Operator mailbox** | platform-provided address / `ask_operator` | use when target blocks all disposable + real phone/OTP wall |
+
+Retrieve the verification link/OTP with `scripts/inbox_fetch.py` (IMAP catch-all or JSON inbox API; polls new messages, prints extracted OTPs + links). Save the account with `save_task_credential` right after registration.
+
+Hard limits — do not waste budget:
+- Gmail/Yahoo/Outlook account creation itself needs a phone/OTP; you cannot mint those automatically. "Alamat email" can be aliased/owned; "akun Gmail baru" is an operator/real-phone step.
+- Some sites require phone/SMS or Google/Microsoft OAuth login (not email) — that is a different wall: the OAuth account must exist and belong to the operator; never fabricate ownership.
+- Email verification links may be bound to the browser session/IP — open them from the same session (shared browser + cookies), or at least same egress; re-read the mail, do not re-register (the address is now taken).
+- Disposable domains and plus/dot duplicates are often the exact thing the target checks; a duplicate-email finding (`a+1@` vs `a@` both accepted = two accounts) is a real finding if the app promises unique email.
+
 ## Phase 2 — CAPTCHA assessment
 
 The question is never "is there a captcha" — it is **where the verification happens**.
