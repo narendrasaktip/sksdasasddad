@@ -792,7 +792,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.nodeDetail(),
 		// knowledge_lookup: cite a stable ATT&CK/WSTG/CWE id when reporting a
 		// finding or a fact, or look up a test while executing an intent.
-		t.knowledgeLookup(),
+		t.knowledgeLookup(), t.searchKnowledge(), t.listKnowledgeCategories(),
 		// expand_digest: the worker prompt already tells it to expand a cold digest
 		// preview; without the tool that instruction was a dead reference.
 		t.expandDigest(),

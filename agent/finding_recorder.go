@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Autumn-27/artex/db"
 )
@@ -24,3 +25,13 @@ func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = 
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }
 func (p *Planner) SetFindingRecorder(r FindingRecorder)   { p.findingRecorder = r }
 func (m *MainAgent) SetFindingRecorder(r FindingRecorder) { m.findingRecorder = r }
+
+// SetTrafficResolver wires the record-time traffic linkage callback: a finding's
+// reproduction steps are matched to recorded traffic exchange ids before storage.
+func (w *Worker) SetTrafficResolver(fn func(taskID int64, repro json.RawMessage) json.RawMessage) {
+	w.trafficResolver = fn
+}
+
+func (p *Planner) SetTrafficResolver(fn func(taskID int64, repro json.RawMessage) json.RawMessage) {
+	p.trafficResolver = fn
+}

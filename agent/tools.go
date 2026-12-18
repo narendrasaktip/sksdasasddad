@@ -12,6 +12,7 @@ import (
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/knowledge"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -154,6 +155,7 @@ type ToolSet struct {
 	as                  *db.AssetStore   // asset store (optional; nil = asset tools not available)
 	cs                  *db.CompanyStore // company store (optional)
 	ts                  *db.ExplorationStore
+	kb                  *knowledge.Service // optional RAG knowledge-base service
 	statefulGuard       *intercept.StatefulTargetGuard
 	strictGateConstant  *bool
 	worker              string
@@ -175,6 +177,10 @@ type ToolSet struct {
 	GoalMet   bool
 	Reason    string
 	writes    WriteCounts
+	// resolveTraffic, if set, resolves a finding's reproduction steps to real
+	// recorded traffic exchange ids at record time (host-provided; nil = the
+	// steps are stored verbatim without exchange ids).
+	resolveTraffic func(taskID int64, repro json.RawMessage) json.RawMessage
 	// killWork, if set, terminates a running work by intent id (engine callback,
 	// wired by the planner). nil = the kill_work tool reports unavailable.
 	killWork func(intentID int64) error
@@ -229,6 +235,12 @@ func (t *ToolSet) SetNotifyHint(fn func(string, []string)) { t.notifyHint = fn }
 // the main-agent chat, so runtime-added goals can pull a finished task back to running.
 func (t *ToolSet) SetResumeTask(fn func()) { t.resumeTask = fn }
 
+// SetTrafficResolver wires the record-time traffic linkage callback (host-provided):
+// a finding's reproduction steps are matched to recorded exchanges before storage.
+func (t *ToolSet) SetTrafficResolver(fn func(taskID int64, repro json.RawMessage) json.RawMessage) {
+	t.resolveTraffic = fn
+}
+
 // SetNotify wires the planner-wake callback (see ToolSet.notify). Set by callers
 // that hold the task handle (main-agent chat, cross-task orchestration).
 func (t *ToolSet) SetNotify(fn func()) { t.notify = fn }
@@ -271,7 +283,11 @@ func (w WriteCounts) String() string {
 func (t *ToolSet) Writes() WriteCounts { return t.writes }
 
 func NewToolSet(ts *db.ExplorationStore, worker string) *ToolSet {
-	return &ToolSet{ts: ts, worker: worker}
+	t := &ToolSet{ts: ts, worker: worker}
+	if ts != nil && ts.DB() != nil {
+		t.kb = knowledge.NewService(ts.DB())
+	}
+	return t
 }
 
 // Deprecated: shared proxy captures cannot establish the source of a task fact.
@@ -1912,7 +1928,20 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 	return writeTool("report_finding", "Record a confirmed finding, with evidence providing verifiable proof such as command output and logs. In a task context, pass the current intent_id. The returned finding_id is the standalone finding record ID; finding_node_id is the exploration node ID (the first line keeps that node number). A finding without bound traffic stays recorded and visible, but cannot close a goal via prove_goal until verified traffic matching its asset host is bound (for non-HTTP goals, prove with a fact backed by a recorded operator message).", obj(map[string]any{
 		"vulnclass": str("vulnerability class"), "name": str("vulnerability name"), "severity": str("critical|high|medium|low"), "summary": str("finding summary"),
 		"intent_id": idp("the current task's intent id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "affected asset ids"},
-		"evidence":         str("evidence/PoC text"),
+		"evidence": str("evidence/PoC text"),
+		"reproduction": map[string]any{
+			"type":        "object",
+			"description": "Strongly recommended: structured reproduction recipe captured in place for a human to reproduce from scratch. Write each step's request as a standard HTTP request message (not curl/shell), response as status line + key body; both verbatim from what you actually ran — never rewritten or invented. Each step's traffic exchange_id is auto-resolved against recorded traffic at record time.",
+			"properties": map[string]any{
+				"entry_point":   str("the vulnerable interface (method + URL), e.g. POST /api/x"),
+				"prerequisites": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "accounts/roles/sessions/prior steps needed; say how to register a test account if one is required"},
+				"steps": map[string]any{"type": "array", "items": obj(map[string]any{
+					"request":    str("verbatim HTTP request message for this step (METHOD /path HTTP/1.1 + headers + blank line + body); do not write curl/shell"),
+					"response":   str("verbatim key part of the response (status line + body)"),
+					"expected":   str("what this step should prove/return"),
+					"provenance": str("optional: which tool/command produced this step"),
+				}, "request", "response")}},
+		},
 		"evidence_hint_id": idp("optional: the hint node ID in this task corresponding to this finding; automatically carries its structured traffic_refs; cannot reference an inherited hint or another finding's hint"),
 		"traffic_refs": map[string]any{"type": "array", "description": "optional; for HTTP/HTTPS findings, first search and verify entry by entry that the requests/responses actually support the finding's conclusion, then fill in real IDs in reproduction order. For TCP and other non-HTTP findings, or when nothing was captured or no exact record is found, omit or pass [] — it does not block reporting; explain why in evidence and provide other verifiable evidence. Don't guess IDs, infer association by domain/time, or re-probe just to pad the packet count. Roles: baseline = normal control / proof = vulnerability proof / verification = supplementary verification / supporting = auxiliary evidence.",
 			"items": obj(map[string]any{"traffic_id": str("a real traffic ID returned by traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("how this traffic supports the finding's conclusion")}, "traffic_id")},
@@ -1929,6 +1958,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
 			EvidenceHintID                               json.RawMessage   `json:"evidence_hint_id"`
+			Reproduction                                 json.RawMessage   `json:"reproduction"`
 		}
 		if err := json.Unmarshal(in, &a); err != nil {
 			return actool.Errorf(err.Error()), nil
@@ -1965,7 +1995,15 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 		}
-		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale}
+		repro := a.Reproduction
+		if len(repro) > 2 { // "{}" is 2 bytes; only carry a real recipe
+			if t.resolveTraffic != nil && t.taskID > 0 {
+				if r := t.resolveTraffic(t.taskID, repro); len(r) > 2 {
+					repro = r
+				}
+			}
+		}
+		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale, Reproduction: repro}
 		// Advisory dedup (agent/triage.go): a decision model answers "same defect as
 		// an already registered finding?" in one small request instead of a
 		// main-model turn. A confident duplicate is not registered a second time —
@@ -3067,7 +3105,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(),
+		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(), t.searchKnowledge(), t.listKnowledgeCategories(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.upsertHypothesis(), t.recordCapability(), t.addIntent(), t.reportPlanningWait(), t.listPlanningContinuations(), t.proveGoal(), t.goalMet(),

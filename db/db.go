@@ -228,6 +228,7 @@ func openWithMigrations(dsn string, migrations fs.FS) (*DB, error) {
 		sqlDB.Close()
 		return nil, err
 	}
+	d.ensureKnowledgeVectorSchema() // best-effort; degrades to keyword search when pgvector is absent
 	return d, nil
 }
 
@@ -468,25 +469,34 @@ var builtinSkillVisibility = map[string][]string{
 	// them, exploit agent drives the ones that need a session, retester
 	// re-verifies with the same technique, triage judges the claim, reporter
 	// writes the remediation, planner plans the class, mainagent names it.
-	"graphql":            {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"jwt-oauth":          {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"ssrf":               {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"deserialization":    {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"cloud-k8s":          {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"cloud-m365":         {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"active-directory":   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"mobile":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"api-security":       {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"sqli":               {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"xss":                {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"ssti":               {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"command-injection":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"lfi-traversal":      {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"idor-bola":          {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"file-upload":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"business-logic":     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"http-smuggling":     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
-	"subdomain-takeover": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"graphql":   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"jwt-oauth": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	// Imported class skills: XXE, XPath injection, LDAP injection, network
+	// pentest, container security, cloud audit, vulnerability assessment.
+	"xxe-testing":                 {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"xpath-injection-testing":     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"ldap-injection-testing":      {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"network-penetration-testing": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"container-security-testing":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"cloud-security-audit":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"vulnerability-assessment":    {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"ssrf":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"deserialization":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"cloud-k8s":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"cloud-m365":                  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"active-directory":            {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"mobile":                      {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"api-security":                {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"sqli":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"xss":                         {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"ssti":                        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"command-injection":           {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"lfi-traversal":               {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"idor-bola":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"file-upload":                 {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"business-logic":              {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"http-smuggling":              {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"subdomain-takeover":          {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	// payment and identity lifecycle: the worker forges the callback, the
 	// exploit agent needs a session to reach the invoice, the pentest agent
 	// plans the class, retester replays the forgery, triage judges whether the

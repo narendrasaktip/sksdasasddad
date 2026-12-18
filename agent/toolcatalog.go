@@ -77,6 +77,7 @@ func builtinToolsByAgent() map[string][]actool.CoreTool {
 			// coverage: the solo agent is its own planner, so it records what it
 			// examined and reads what is left instead of re-walking clean surfaces.
 			ts.recordCoverage(), ts.listUntestedAssets(), ts.addTaskScope(),
+			ts.searchKnowledge(), ts.listKnowledgeCategories(),
 		},
 	}
 }
