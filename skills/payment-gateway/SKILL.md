@@ -313,6 +313,28 @@ Stop conditions (record a negative fact and move on):
 - Every encoding/impersonation gives the **same 406/403 challenge body** (CAPTCHA/anti-bot gate is pre-body) → the surface is closed at the edge; switch to business-logic abuse of authenticated/known endpoints or another surface.
 - A callback path is **404 with no client-side secret anywhere** (merchantKey never generated) → dead by design; do not chase secret guessing.
 
+## Realtime voucher/order watcher (generalised MITM logic)
+
+For a public order feed / audit trail where new paid orders reveal SNs, use `scripts/voucher_watch.py` — the generic watcher covering per-site field placement differences (field alias lists, nested dotted fields, product filter, paid-state set, placeholder SN filter, state diff, JSONL events, optional Telegram env `TG_BOT_TOKEN`/`TG_CHAT_ID`):
+
+```bash
+# bangjeff-style feed (pagination + masked invoice in list, voucher in row)
+python3 skills/payment-gateway/scripts/voucher_watch.py \
+  --url 'https://api.example.com/v3/order' --query 'page=1&limit=100' \
+  --id-fields invoiceNumber,invoiceId --status-fields status,paymentStatus \
+  --sn-fields voucher,sn --product-fields productName,variantName \
+  --paid-values ordercompleted,paymentpaid --filter-regex 'steam' \
+  --placeholder-regex '^ref:' --interval 1
+# gamestore-style feed (nested product, wildcard query, placeholder SN '. Ref:')
+python3 skills/payment-gateway/scripts/voucher_watch.py \
+  --url 'https://api.example.com/v1/order/history' --query 'phoneNumber=%25&page=1&limit=100' \
+  --id-fields invoiceId --product-fields productDetail.productName,summary.summaryProduct.productTitle \
+  --placeholder-regex '^ref:' --filter-regex 'steam'
+```
+(see `voucher_watch.py --help` for the exact flag names; it prints `new` / `paid` / `sn` events as JSON-lines and appends them to `--events-file`; state is persisted in `--state-file` so restarts do not re-alert).
+
+Use it for the recurring pattern seen in botakstore/gamestoreindonesia/bangjeff: public list/audit feed + status/SN leak. Adjust only the field names / query / product filter per site; same logic, different placement.
+
 ## Phase 3 — Invoice lifecycle abuse
 
 The callback is one door; the invoice state machine is another.
