@@ -4243,7 +4243,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		egress.SetProfile(noise)
 	}
 	if req.StealthMode != nil {
-		if err := s.applyStealthSetting(*req.StealthMode); err != nil {
+		if err := s.applyStealthSetting(*req.StealthMode, false); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

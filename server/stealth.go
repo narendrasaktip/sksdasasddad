@@ -22,71 +22,99 @@ const (
 	settingStealthMode      = "stealth_mode"
 	settingStealthPrevNoise = "stealth_prev_noise"
 	stealthRuleName         = "[stealth] browser identity headers"
+	stealthHintsRuleName    = "[stealth] chrome client hints"
 )
 
-// stealthRule builds the browser-identity rule. Empty Matchers match every
-// request; actions run delete→set header order.
-func stealthRule(enabled bool) rewrite.Rule {
-	return rewrite.Rule{
-		Name:     stealthRuleName,
-		Enabled:  enabled,
-		Phase:    rewrite.PhaseRequest,
-		Priority: 0,
-		Matchers: rewrite.Matchers{},
-		Actions: []rewrite.Action{
-			{Type: rewrite.ActionSetHeader, Name: "User-Agent", Value: "{{rand_ua}}"},
-			{Type: rewrite.ActionSetHeader, Name: "Accept", Value: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"},
-			{Type: rewrite.ActionSetHeader, Name: "Accept-Language", Value: "en-US,en;q=0.9"},
-			{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA", Value: `"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"`},
-			{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA-Mobile", Value: "?0"},
-			{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA-Platform", Value: `"Windows"`},
-			{Type: rewrite.ActionSetHeader, Name: "Upgrade-Insecure-Requests", Value: "1"},
+// stealthRules builds the two browser-identity rules. Rule 1 sets the UA and
+// common headers on every request. Rule 2 matches only a Chromium UA (after
+// rule 1 rewrote it) and adds Sec-CH-UA* client hints — Firefox/Safari do not
+// send them, so sending them with those UAs would itself be a contradiction.
+func stealthRules(enabled bool) []rewrite.Rule {
+	return []rewrite.Rule{
+		{
+			Name:     stealthRuleName,
+			Enabled:  enabled,
+			Phase:    rewrite.PhaseRequest,
+			Priority: 0,
+			Matchers: rewrite.Matchers{},
+			Actions: []rewrite.Action{
+				{Type: rewrite.ActionSetHeader, Name: "User-Agent", Value: "{{rand_ua}}"},
+				{Type: rewrite.ActionSetHeader, Name: "Accept", Value: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"},
+				{Type: rewrite.ActionSetHeader, Name: "Accept-Language", Value: "en-US,en;q=0.9"},
+				{Type: rewrite.ActionSetHeader, Name: "Upgrade-Insecure-Requests", Value: "1"},
+			},
+			Note: "Stealth mode: session-pinned random browser User-Agent + common browser headers. Toggled via stealth_mode.",
 		},
-		Note: "Stealth mode: random browser User-Agent + browser header set on every target request. Toggle via stealth_mode setting.",
+		{
+			Name:     stealthHintsRuleName,
+			Enabled:  enabled,
+			Phase:    rewrite.PhaseRequest,
+			Priority: 1,
+			Matchers: rewrite.Matchers{Headers: []rewrite.HeaderMatcher{{Name: "User-Agent", ValueRegex: `(?i)chrome/`}}},
+			Actions: []rewrite.Action{
+				{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA", Value: `"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"`},
+				{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA-Mobile", Value: "?0"},
+				{Type: rewrite.ActionSetHeader, Name: "Sec-CH-UA-Platform", Value: `"Windows"`},
+			},
+			Note: "Stealth mode: Chromium client hints only when the UA is Chromium (Firefox/Safari do not send them).",
+		},
 	}
 }
 
-// ensureStealthRule makes the [stealth] rule exist with the requested enabled
-// state. Idempotent; updates the stored rule's enabled flag when it differs.
-func ensureStealthRule(pg *db.DB, enabled bool) error {
+// ensureStealthRules makes both [stealth] rules exist with the requested
+// enabled state. Idempotent; updates the stored enabled flag when it differs.
+func ensureStealthRules(pg *db.DB, enabled bool) error {
 	rows, err := pg.ListTrafficRewriteRules()
 	if err != nil {
 		return err
 	}
+	byName := map[string]db.TrafficRewriteRule{}
 	for _, row := range rows {
-		if row.Name != stealthRuleName {
+		byName[row.Name] = row
+	}
+	for _, r := range stealthRules(enabled) {
+		if row, ok := byName[r.Name]; ok {
+			if row.Enabled == enabled {
+				continue
+			}
+			if _, err := pg.UpdateTrafficRewriteRule(row.ID, func(stored db.TrafficRewriteRule) (db.TrafficRewriteRule, error) {
+				stored.Enabled = enabled
+				return stored, nil
+			}); err != nil {
+				return err
+			}
 			continue
 		}
-		if row.Enabled == enabled {
-			return nil
+		matchers, _ := json.Marshal(r.Matchers)
+		actions, _ := json.Marshal(r.Actions)
+		if _, err := pg.CreateTrafficRewriteRule(db.TrafficRewriteRule{
+			Name: r.Name, Enabled: enabled, Phase: string(r.Phase), Priority: r.Priority,
+			Matchers: matchers, Actions: actions, Note: r.Note,
+		}); err != nil {
+			return err
 		}
-		_, err := pg.UpdateTrafficRewriteRule(row.ID, func(stored db.TrafficRewriteRule) (db.TrafficRewriteRule, error) {
-			stored.Enabled = enabled
-			return stored, nil
-		})
-		return err
 	}
-	r := stealthRule(enabled)
-	matchers, _ := json.Marshal(r.Matchers)
-	actions, _ := json.Marshal(r.Actions)
-	_, err = pg.CreateTrafficRewriteRule(db.TrafficRewriteRule{
-		Name: r.Name, Enabled: enabled, Phase: string(r.Phase), Priority: r.Priority,
-		Matchers: matchers, Actions: actions, Note: r.Note,
-	})
-	return err
+	return nil
 }
 
 // applyStealthSetting is the runtime implementation of the stealth switch. It
 // stores the flag, toggles the rule, reloads the rewrite snapshot and — on
 // enable — forces quiet pacing (restoring the previous profile on disable).
-func (s *Server) applyStealthSetting(on bool) error {
+// applyStealthSetting is the runtime implementation of the stealth switch.
+// With force=false, enabling refuses when no global egress proxy is set: the
+// target still sees this host's IP and stealth would be a false sense of
+// anonymity.
+func (s *Server) applyStealthSetting(on, force bool) error {
 	if s.m == nil || s.m.pg == nil {
 		return nil
+	}
+	if on && !force && s.m.GlobalProxy() == "" {
+		return stealthNeedsProxyError{}
 	}
 	if err := s.m.pg.SetBool(settingStealthMode, on); err != nil {
 		return err
 	}
-	if err := ensureStealthRule(s.m.pg, on); err != nil {
+	if err := ensureStealthRules(s.m.pg, on); err != nil {
 		log.Printf("[stealth] rule toggle failed: %v", err)
 	}
 	s.m.reloadRewriteRules()
@@ -119,7 +147,7 @@ func (s *Server) applyStealthStartup() {
 	if !s.m.pg.GetBool(settingStealthMode, false) {
 		return
 	}
-	if err := ensureStealthRule(s.m.pg, true); err != nil {
+	if err := ensureStealthRules(s.m.pg, true); err != nil {
 		log.Printf("[stealth] startup rule enable failed: %v", err)
 	}
 	s.m.reloadRewriteRules()
@@ -150,16 +178,25 @@ func (s *Server) stealthStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // setStealth is PUT /api/stealth {enabled: bool}.
+// errStealthNeedsProxy is returned when stealth is enabled without a global
+// egress proxy; use force=true to override (e.g. while configuring one).
+type stealthNeedsProxyError struct{}
+
+func (stealthNeedsProxyError) Error() string {
+	return "stealth mode needs a global egress proxy (global_proxy) — without one the target still sees this host's IP. Set global_proxy first, or send force=true to enable anyway."
+}
+
 func (s *Server) setStealth(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Enabled *bool `json:"enabled"`
+		Force   bool  `json:"force"`
 	}
 	if err := decode(w, r, &req); err != nil || req.Enabled == nil {
 		writeErr(w, 400, "enabled must be true or false")
 		return
 	}
-	if err := s.applyStealthSetting(*req.Enabled); err != nil {
-		writeErr(w, 500, err.Error())
+	if err := s.applyStealthSetting(*req.Enabled, req.Force); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	s.stealthStatus(w, r)

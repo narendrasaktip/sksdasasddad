@@ -32,7 +32,7 @@ Companion to `waf-bypass` and `ratelimit-bypass`. The goal is that a defender ca
 
 - **Browser-facing target with WAF/Cloudflare**: drive probes through the shared browser (playwright-cli) instead of `curl`; set a real desktop UA (`--user-agent`), viewport 1366x768, locale `en-US`, timezone matching the UA. `HeadlessChrome` never survives inspection.
 - **API-only target without WAF**: curl with stealth headers is enough; keep one coherent UA per session (do not rotate UA mid-session — the cookie/session binds to it).
-- **TLS-checked target (JA3/JA4)**: prefer the browser; a plain Go or curl client is flagged regardless of headers.
+- **TLS-checked target (JA3/JA4)**: prefer the browser; a plain Go or curl client is flagged regardless of headers. If a CLI client is required, use the wrapper `bash ${SKILL_DIR}/scripts/curl-impersonate.sh chrome -s ...` — it picks an installed `curl-impersonate` binary (Chrome/Firefox/Safari profile) and falls back to stock curl with a warning when none is installed.
 - **One host at a time**: do not run two scanners against the same host in parallel; back off on 429/503.
 
 ## Hygiene

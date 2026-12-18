@@ -31,6 +31,9 @@ type Response struct {
 type Input struct {
 	Request  Request
 	Response Response
+	// SessionKey identifies the client connection/session for stealth
+	// placeholders ({{rand_ua}}). Empty = stable default.
+	SessionKey string
 	// Stream marks a response whose body is not in memory (SSE): rules that
 	// read or rewrite the response body are skipped, the others apply.
 	Stream bool
@@ -358,7 +361,7 @@ func (w *work) exec(a *compiledAction) string {
 		var next []string
 		switch a.typ {
 		case ActionSetHeader:
-			next = []string{ExpandStealthValue(a.value)}
+			next = []string{ExpandStealthValue(a.value, w.x.in.SessionKey)}
 		case ActionReplaceHeader:
 			for _, v := range old {
 				out, ok := expandReplace(a.re, []byte(v), a.value)

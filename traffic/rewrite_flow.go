@@ -418,6 +418,16 @@ func originalRequest(f *mproxy.Flow, snap *reqSnap) (requestView, []rewrite.Trac
 	}
 }
 
+// stealthSessionKey pins stealth-mode identity (User-Agent) to one client
+// connection, so a session that keeps its cookies keeps its UA instead of
+// rotating on every request. Empty when the proxy has no client connection.
+func stealthSessionKey(f *mproxy.Flow) string {
+	if f == nil || f.ConnContext == nil || f.ConnContext.ClientConn == nil {
+		return ""
+	}
+	return f.ConnContext.ClientConn.Id.String()
+}
+
 func engineRequest(r *mproxy.Request) rewrite.Request {
 	return rewrite.Request{Method: r.Method, URL: r.URL, Header: r.Header, Body: r.Body}
 }
@@ -472,7 +482,7 @@ func (s *sink) Request(f *mproxy.Flow) {
 			slog.Error("[traffic] rewrite rules panicked on request, sent as-is", "host", host, "class", rewrite.ErrClassPanic)
 		}
 	}()
-	in := rewrite.Input{Request: engineRequest(f.Request), IsBinary: rulesIsBinary}
+	in := rewrite.Input{Request: engineRequest(f.Request), IsBinary: rulesIsBinary, SessionKey: stealthSessionKey(f)}
 	res := set.Apply(rewrite.PhaseRequest, in)
 	if hooks.Len(rewrite.PhaseRequest) > 0 {
 		hIn := in
@@ -523,9 +533,10 @@ func (s *sink) Response(f *mproxy.Flow) {
 	rq, lines := originalRequest(f, snap)
 	rs := flowResponseView(f.Response)
 	res := s.applyResponse(f, set, hooks, rewrite.Input{
-		Request:  engineRequest(f.Request), // as sent to the target
-		Response: rewrite.Response{Status: rs.status, Header: rs.header, Body: rs.body},
-		IsBinary: rulesIsBinary,
+		Request:    engineRequest(f.Request), // as sent to the target
+		Response:   rewrite.Response{Status: rs.status, Header: rs.header, Body: rs.body},
+		IsBinary:   rulesIsBinary,
+		SessionKey: stealthSessionKey(f),
 	})
 	s.t.recordViews(rq, rs, append(lines, res.Lines...))
 	if res.Changed {
@@ -588,7 +599,7 @@ func (s *sink) rewriteStream(f *mproxy.Flow, kind string) (rq requestView, rs re
 	}
 	cur := engineRequest(f.Request)
 	if kind != "websocket" {
-		res = s.applyResponse(f, set, hooks, rewrite.Input{Request: cur, Response: rewrite.Response{Status: rs.status, Header: rs.header}, Stream: true, IsBinary: rulesIsBinary})
+		res = s.applyResponse(f, set, hooks, rewrite.Input{Request: cur, Response: rewrite.Response{Status: rs.status, Header: rs.header}, Stream: true, IsBinary: rulesIsBinary, SessionKey: stealthSessionKey(f)})
 		return rq, rs, append(lines, res.Lines...), res
 	}
 	if set.Len(rewrite.PhaseRequest)+set.Len(rewrite.PhaseResponse)+hooks.Len(rewrite.PhaseRequest)+hooks.Len(rewrite.PhaseResponse) == 0 {
@@ -606,7 +617,7 @@ func (s *sink) rewriteStream(f *mproxy.Flow, kind string) (rq requestView, rs re
 	if snap == nil {
 		lines = append(lines, s.applyRequestTrace(f, set, hooks, cur)...)
 	}
-	r := s.applyResponse(f, set, hooks, rewrite.Input{Request: cur, Response: rewrite.Response{Status: http.StatusSwitchingProtocols}, Stream: true, IsBinary: rulesIsBinary})
+	r := s.applyResponse(f, set, hooks, rewrite.Input{Request: cur, Response: rewrite.Response{Status: http.StatusSwitchingProtocols}, Stream: true, IsBinary: rulesIsBinary, SessionKey: stealthSessionKey(f)})
 	return rq, rs, append(lines, r.Lines...), rewrite.Result{}
 }
 
@@ -618,7 +629,7 @@ func (s *sink) applyRequestTrace(f *mproxy.Flow, set *rewrite.Set, hooks *HookSe
 			slog.Error("[traffic] rewrite rules panicked on request", "host", f.Request.URL.Hostname(), "class", rewrite.ErrClassPanic)
 		}
 	}()
-	in := rewrite.Input{Request: req, IsBinary: rulesIsBinary}
+	in := rewrite.Input{Request: req, IsBinary: rulesIsBinary, SessionKey: stealthSessionKey(f)}
 	out := set.Apply(rewrite.PhaseRequest, in).Lines
 	if hooks.Len(rewrite.PhaseRequest) > 0 {
 		out = append(out, hooks.Apply(rewrite.PhaseRequest, in, nil).Lines...)
