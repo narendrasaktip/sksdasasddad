@@ -850,16 +850,64 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 // llm_pool_bind_fallback is on, which is what poolForBinding encodes. The
 // returned id is the binding's profile, used to key breaker health when the
 // returned provider is not the Pool.
+func (s *Server) agentBoundProfileIDs(agentKey string) []int64 {
+	if s.m == nil || s.m.pg == nil || agentKey == "" {
+		return nil
+	}
+	a, err := s.m.pg.GetAgentByKey(agentKey)
+	if err != nil || a == nil {
+		return nil
+	}
+	if len(a.LLMProfileIDs) > 0 {
+		return append([]int64(nil), a.LLMProfileIDs...)
+	}
+	if a.LLMProfileID != nil {
+		return []int64{*a.LLMProfileID}
+	}
+	return nil
+}
+
 func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Config, int64, bool) {
-	id := s.effectiveProfileForAgent(agentKey, nil)
-	if id == nil {
+	ids := s.agentBoundProfileIDs(agentKey)
+	if len(ids) == 0 {
 		return nil, agent.Config{}, 0, false
 	}
-	prov, cfg, ok := s.providerForProfile(*id)
-	if !ok {
+	if len(ids) == 1 {
+		prov, cfg, ok := s.providerForProfile(ids[0])
+		if !ok {
+			return nil, agent.Config{}, 0, false
+		}
+		return s.poolForBinding(ids[0], prov, cfg), cfg, ids[0], true
+	}
+	var members []*llmpool.Member
+	var firstCfg agent.Config
+	var firstID int64
+	for i, id := range ids {
+		prov, cfg, ok := s.providerForProfile(id)
+		if !ok {
+			continue
+		}
+		p, _ := s.m.pg.ProfileByID(id)
+		if p == nil {
+			continue
+		}
+		members = append(members, &llmpool.Member{
+			ID: id, Name: p.Name, Model: p.Model, Format: p.Format,
+			Priority: p.Priority, Active: p.IsDefault, Rank: len(ids) - i,
+			WindowTokens: cfg.ContextWindowTokens(), Prov: prov,
+			MaxConcurrent: llmMaxConcurrent(),
+		})
+		if firstID == 0 {
+			firstID, firstCfg = id, cfg
+		}
+	}
+	if len(members) == 0 {
 		return nil, agent.Config{}, 0, false
 	}
-	return s.poolForBinding(*id, prov, cfg), cfg, *id, true
+	if len(members) == 1 {
+		return s.poolForBinding(firstID, members[0].Prov, firstCfg), firstCfg, firstID, true
+	}
+	return llmpool.New(members, s.llmHealth), firstCfg, 0, true
 }
 
 // globalProvider returns the process-wide provider (persisted active profile or

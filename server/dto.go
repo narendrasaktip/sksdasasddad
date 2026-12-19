@@ -589,18 +589,19 @@ func activityDTOs(in []db.Activity) []ActivityDTO {
 // ---- Agent (frontend "Agent") — string id ----
 
 type AgentDTO struct {
-	ID               string `json:"id"`
-	Key              string `json:"key"`
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Role             string `json:"role"`
-	Builtin          bool   `json:"builtin"`
-	Enabled          bool   `json:"enabled"`
-	MaxTurns         int    `json:"max_turns"`
-	RunSecs          int    `json:"run_seconds"`
-	WebSearch        bool   `json:"web_search"`
-	InteractiveShell bool   `json:"interactive_shell"`
-	LLMProfileID     *int64 `json:"llm_profile_id"` // bound LLM profile; null = follow the task/global setting
+	ID               string  `json:"id"`
+	Key              string  `json:"key"`
+	Name             string  `json:"name"`
+	Description      string  `json:"description"`
+	Role             string  `json:"role"`
+	Builtin          bool    `json:"builtin"`
+	Enabled          bool    `json:"enabled"`
+	MaxTurns         int     `json:"max_turns"`
+	RunSecs          int     `json:"run_seconds"`
+	WebSearch        bool    `json:"web_search"`
+	InteractiveShell bool    `json:"interactive_shell"`
+	LLMProfileID     *int64  `json:"llm_profile_id"`  // first bound LLM profile; null = follow the task/global setting
+	LLMProfileIDs    []int64 `json:"llm_profile_ids"` // ordered agent failover chain
 	// P3 post-trigger handling policy (only meaningful for custom agents).
 	TriggerRunMode     string `json:"trigger_run_mode"`
 	TriggerMergeMode   string `json:"trigger_merge_mode"`
@@ -625,6 +626,7 @@ func agentDTO(a *db.Agent) AgentDTO {
 		WebSearch:          a.WebSearch,
 		InteractiveShell:   a.InteractiveShell,
 		LLMProfileID:       a.LLMProfileID,
+		LLMProfileIDs:      a.LLMProfileIDs,
 		TriggerRunMode:     a.TriggerRunMode,
 		TriggerMergeMode:   a.TriggerMergeMode,
 		TriggerMaxParallel: a.TriggerMaxParallel,

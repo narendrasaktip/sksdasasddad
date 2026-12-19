@@ -3096,5 +3096,7 @@
   "optional": "optional",
   "To fix:": "To fix:",
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
-  "Planner profile": "Planner profile"
+  "Planner profile": "Planner profile",
+  "Default model (LLM profile chain)": "Default model (LLM profile chain)",
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
 }

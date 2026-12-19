@@ -6,6 +6,7 @@ import { EyeIcon, GitCompareIcon, PencilIcon, RotateCcwIcon, SaveIcon, Trash2Ico
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
+import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -69,8 +70,8 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   const [preview, setPreview] = React.useState("");
   const [maxTurns, setMaxTurns] = React.useState("0");
   const [runSecs, setRunSecs] = React.useState("600");
-  // "" = follow (unbound); otherwise a profile id string
-  const [llmProfileId, setLlmProfileId] = React.useState("");
+  // Ordered agent failover chain; empty = follow task/session/global
+  const [llmProfileIds, setLlmProfileIds] = React.useState<string[]>([]);
   const [llmProfiles, setLlmProfiles] = React.useState<NonNullable<AgentDetail["llm_profiles"]>>([]);
   const [webSearch, setWebSearch] = React.useState(false);
   const [interactiveShell, setInteractiveShell] = React.useState(false);
@@ -120,7 +121,14 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         setSkillVisible(d.visibility?.skill ?? []);
         setMaxTurns(String(d.agent?.max_turns ?? 0));
         setRunSecs(String(d.agent?.run_seconds ?? 600));
-        setLlmProfileId(d.agent?.llm_profile_id != null ? String(d.agent.llm_profile_id) : "");
+        	setLlmProfileIds(
+        	  (d.agent?.llm_profile_ids?.length
+        	    ? d.agent.llm_profile_ids
+        	    : d.agent?.llm_profile_id != null
+        	      ? [d.agent.llm_profile_id]
+        	      : []
+        	  ).map(String),
+        	);
         setLlmProfiles(d.llm_profiles ?? []);
         setWebSearch(!!d.agent?.web_search);
         setInteractiveShell(!!d.agent?.interactive_shell);
@@ -213,9 +221,9 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   async function saveConfig() {
     try {
       // Only submit the fields this agent actually displays, to avoid overwriting hidden items (such as max_turns for goals) with defaults.
-      const patch: Parameters<typeof api.saveAgentConfig>[1] = {
-        llm_profile_id: llmProfileId === "" ? null : Number(llmProfileId),
-      };
+    	  const patch: Parameters<typeof api.saveAgentConfig>[1] = {
+    	    llm_profile_ids: llmProfileIds.map(Number),
+    	  };
       if (showConfig) {
         patch.max_turns = Math.max(0, Math.floor(Number(maxTurns) || 0));
         patch.run_seconds = Math.max(0, Math.floor(Number(runSecs) || 0));
@@ -325,34 +333,27 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
             <div className="grid gap-3 rounded-md border p-3">
               {showLLM && (
                 <div className="grid gap-1.5">
-                  <Label htmlFor="llm-profile" className="text-xs">
-                    {t("Default model (LLM profile)")}
-                  </Label>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Select
-                      value={llmProfileId || "__follow__"}
-                      onValueChange={(v) => setLlmProfileId(v === "__follow__" ? "" : v)}
-                    >
-                      <SelectTrigger id="llm-profile" className="h-8 w-72">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__follow__">{t("Follow task / globally active profile")}</SelectItem>
-                        {llmProfiles.map((p) => (
-                          <SelectItem key={p.id} value={String(p.id)}>
-                            {p.is_default
-                              ? t("{name} ({model}) · default", { name: p.name, model: p.model })
-                              : `${p.name} (${p.model})`}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <span className="text-muted-foreground max-w-md text-xs">
-                      {t(
-                        'Bind a fixed LLM profile to this Agent (click "Save config" to apply). Priority: Agent binding > task/session override > global active.',
-                      )}
-                    </span>
-                  </div>
+                  					<Label htmlFor="llm-profile" className="text-xs">
+                  					  {t("Default model (LLM profile chain)")}
+                  					</Label>
+                  					<div className="flex flex-col gap-2">
+                  					  <TaskLLMProfileChain
+                  					    profiles={llmProfiles.map((p) => ({
+                  					      id: String(p.id),
+                  					      name: p.name,
+                  					      model: p.model,
+                  					      is_default: p.is_default,
+                  					    }))}
+                  					    value={llmProfileIds}
+                  					    onValueChange={setLlmProfileIds}
+                  					    inputId="llm-profile"
+                  					  />
+                  					  <span className="text-muted-foreground max-w-xl text-xs">
+                  					    {t(
+                  					      'Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click "Save config" to apply). Priority: Agent binding > task/session override > global active.',
+                  					    )}
+                  					  </span>
+                  					</div>
                 </div>
               )}
               <div className="flex flex-wrap items-end gap-3">

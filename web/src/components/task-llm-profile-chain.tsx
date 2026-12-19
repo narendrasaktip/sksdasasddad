@@ -20,7 +20,12 @@ import {
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import type { LLMProfile } from "@/lib/types";
+export interface TaskLLMChainProfile {
+  id: string;
+  name: string;
+  model: string;
+  is_default?: boolean;
+}
 
 interface TaskLLMProfileChainProps {
   rotate?: boolean;
@@ -28,7 +33,7 @@ interface TaskLLMProfileChainProps {
   onPinChange?: (pin: boolean) => void;
   workerCount?: number;
   onRotateChange?: (rotate: boolean) => void;
-  profiles: LLMProfile[];
+  profiles: TaskLLMChainProfile[];
   value: string[];
   onValueChange: (value: string[]) => void;
   activeProfileId?: string;

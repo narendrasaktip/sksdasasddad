@@ -314,7 +314,7 @@ FOR UPDATE OF t`, id)
 		return false, err
 	}
 	lockedAgents, err := lockProfileReferenceRows(ctx, tx, `SELECT id FROM agents
-WHERE llm_profile_id=$1
+WHERE llm_profile_id=$1 OR llm_profile_ids @> to_jsonb($1::bigint)
 ORDER BY id
 FOR UPDATE`, id)
 	if err != nil {
@@ -359,7 +359,7 @@ WHERE t.llm_profile_id=$1
        WHERE x.task_id=t.id AND x.profile_id=$1
    )
 	UNION ALL
-	SELECT 'agent', a.id FROM agents a WHERE a.llm_profile_id=$1
+	SELECT 'agent', a.id FROM agents a WHERE a.llm_profile_id=$1 OR a.llm_profile_ids @> to_jsonb($1::bigint)
 	UNION ALL
 	SELECT 'conversation', c.id FROM conversations c WHERE c.llm_profile_id=$1
 ) refs
@@ -509,20 +509,21 @@ func (d *DB) SetActiveProfile(id int64) error {
 // ---------- Agents / prompts ----------
 
 type Agent struct {
-	ID               int64  `json:"id"`
-	Key              string `json:"key"`
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Role             string `json:"role"`
-	Builtin          bool   `json:"builtin"`
-	Enabled          bool   `json:"enabled"`
-	LLMProfileID     *int64 `json:"llm_profile_id"`    // bound LLM profile; nil = follow the task/conversation pin, then fall back to the globally active one
-	MaxTurns         int    `json:"max_turns"`         // max turns per run; 0 = unlimited
-	RunSecs          int    `json:"run_seconds"`       // worker per-run wall-clock limit (seconds); 0 = unlimited
-	WebSearch        bool   `json:"web_search"`        // whether web search is enabled (gated by the system-wide switch)
-	InteractiveShell bool   `json:"interactive_shell"` // whether the interactive shell is enabled (persistent PTY session tool family)
-	WrapupPrompt     string `json:"wrapup_prompt"`     // wrap-up prompt (settlement prompt on timeout/step exhaustion); empty = use the built-in code default
-	WrapupMaxTurns   int    `json:"wrapup_max_turns"`  // the wrap-up phase's own turn budget; 0 = use the built-in code default (per agent)
+	ID               int64   `json:"id"`
+	Key              string  `json:"key"`
+	Name             string  `json:"name"`
+	Description      string  `json:"description"`
+	Role             string  `json:"role"`
+	Builtin          bool    `json:"builtin"`
+	Enabled          bool    `json:"enabled"`
+	LLMProfileID     *int64  `json:"llm_profile_id"`    // first bound LLM profile; nil = follow the task/conversation pin, then fall back to the globally active one
+	LLMProfileIDs    []int64 `json:"llm_profile_ids"`   // ordered agent failover chain; first entry is the current profile
+	MaxTurns         int     `json:"max_turns"`         // max turns per run; 0 = unlimited
+	RunSecs          int     `json:"run_seconds"`       // worker per-run wall-clock limit (seconds); 0 = unlimited
+	WebSearch        bool    `json:"web_search"`        // whether web search is enabled (gated by the system-wide switch)
+	InteractiveShell bool    `json:"interactive_shell"` // whether the interactive shell is enabled (persistent PTY session tool family)
+	WrapupPrompt     string  `json:"wrapup_prompt"`     // wrap-up prompt (settlement prompt on timeout/step exhaustion); empty = use the built-in code default
+	WrapupMaxTurns   int     `json:"wrapup_max_turns"`  // the wrap-up phase's own turn budget; 0 = use the built-in code default (per agent)
 	// Task-level timeout wrap-up prompt (a separate set from per-run; only used by
 	// worker/planner); empty/0 = use the built-in code default.
 	TaskTimeoutWrapupPrompt   string `json:"task_timeout_wrapup_prompt"`
@@ -536,15 +537,19 @@ type Agent struct {
 	TriggerMaxParallel int    `json:"trigger_max_parallel"`
 }
 
-const agentCols = `id,key,name,COALESCE(description,''),role,builtin,enabled,COALESCE(max_turns,0),COALESCE(run_seconds,600),COALESCE(web_search,false),COALESCE(interactive_shell,false),COALESCE(wrapup_prompt,''),COALESCE(wrapup_max_turns,0),COALESCE(task_timeout_wrapup_prompt,''),COALESCE(task_timeout_wrapup_max_turns,0),COALESCE(trigger_run_mode,'serial'),COALESCE(trigger_merge_mode,'all'),COALESCE(trigger_max_parallel,5),llm_profile_id`
+const agentCols = `id,key,name,COALESCE(description,''),role,builtin,enabled,COALESCE(max_turns,0),COALESCE(run_seconds,600),COALESCE(web_search,false),COALESCE(interactive_shell,false),COALESCE(wrapup_prompt,''),COALESCE(wrapup_max_turns,0),COALESCE(task_timeout_wrapup_prompt,''),COALESCE(task_timeout_wrapup_max_turns,0),COALESCE(trigger_run_mode,'serial'),COALESCE(trigger_merge_mode,'all'),COALESCE(trigger_max_parallel,5),llm_profile_id,COALESCE(llm_profile_ids,'[]'::jsonb)`
 
 func scanAgent(sc interface{ Scan(...any) error }) (*Agent, error) {
 	var a Agent
 	var prof sql.NullInt64 // llm_profile_id is nullable: NULL when unbound
-	err := sc.Scan(&a.ID, &a.Key, &a.Name, &a.Description, &a.Role, &a.Builtin, &a.Enabled, &a.MaxTurns, &a.RunSecs, &a.WebSearch, &a.InteractiveShell, &a.WrapupPrompt, &a.WrapupMaxTurns, &a.TaskTimeoutWrapupPrompt, &a.TaskTimeoutWrapupMaxTurns, &a.TriggerRunMode, &a.TriggerMergeMode, &a.TriggerMaxParallel, &prof)
+	var chain []byte
+	err := sc.Scan(&a.ID, &a.Key, &a.Name, &a.Description, &a.Role, &a.Builtin, &a.Enabled, &a.MaxTurns, &a.RunSecs, &a.WebSearch, &a.InteractiveShell, &a.WrapupPrompt, &a.WrapupMaxTurns, &a.TaskTimeoutWrapupPrompt, &a.TaskTimeoutWrapupMaxTurns, &a.TriggerRunMode, &a.TriggerMergeMode, &a.TriggerMaxParallel, &prof, &chain)
 	if err == nil && prof.Valid {
 		v := prof.Int64
 		a.LLMProfileID = &v
+	}
+	if err == nil && len(chain) > 0 {
+		_ = json.Unmarshal(chain, &a.LLMProfileIDs)
 	}
 	return &a, err
 }
@@ -666,6 +671,16 @@ func (d *DB) SetAgentMaxTurns(key string, maxTurns int) error {
 // the binding (id == nil) so the agent follows the task/conversation pin, else the
 // global active profile. Precedence at runtime: agent binding → task/conv pin → active.
 func (d *DB) SetAgentLLMProfile(key string, id *int64) error {
+	if id == nil {
+		return d.SetAgentLLMProfiles(key, nil)
+	}
+	return d.SetAgentLLMProfiles(key, []int64{*id})
+}
+
+// SetAgentLLMProfiles replaces an agent's ordered profile chain. The first
+// profile is mirrored into llm_profile_id for compatibility with callers that
+// still read the legacy single binding. An empty list unbinds the agent.
+func (d *DB) SetAgentLLMProfiles(key string, ids []int64) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
@@ -677,15 +692,25 @@ func (d *DB) SetAgentLLMProfile(key string, id *int64) error {
 	var agentID int64
 	if err := tx.QueryRow(`SELECT id FROM agents WHERE key=$1 FOR UPDATE`, key).Scan(&agentID); err != nil {
 		if err == sql.ErrNoRows {
-			// Preserve the previous UPDATE semantics: an unknown key is a no-op.
 			return tx.Commit()
 		}
 		return err
 	}
-	if err := lockLLMProfileForReference(tx, id); err != nil {
-		return err
+	for i := range ids {
+		if ids[i] <= 0 {
+			return fmt.Errorf("invalid LLM profile id %d", ids[i])
+		}
+		if err := lockLLMProfileForReference(tx, &ids[i]); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(`UPDATE agents SET llm_profile_id=$1 WHERE id=$2`, id, agentID); err != nil {
+	chain, _ := json.Marshal(ids)
+	var first *int64
+	if len(ids) > 0 {
+		v := ids[0]
+		first = &v
+	}
+	if _, err := tx.Exec(`UPDATE agents SET llm_profile_id=$1, llm_profile_ids=$2::jsonb WHERE id=$3`, first, string(chain), agentID); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -1341,7 +1341,8 @@ export interface Agent {
   role: string;
   builtin: boolean;
   enabled: boolean;
-  llm_profile_id?: number | null; // bound LLM profile; null/absent = follow task/session/global
+  llm_profile_id?: number | null; // first bound LLM profile; null/absent = follow task/session/global
+  llm_profile_ids?: number[]; // ordered agent failover chain
   max_turns?: number; // 0 = unlimited
   run_seconds?: number; // worker per-run wall-clock cap (seconds); 0 = unlimited
   web_search?: boolean; // whether web search is enabled (gated by the global system switch)

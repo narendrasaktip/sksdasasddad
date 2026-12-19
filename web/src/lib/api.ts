@@ -1371,6 +1371,7 @@ export const api = {
     key: string,
     patch: {
       llm_profile_id?: number | null; // number = bound; null = unbound (follow task/global); omitted = untouched
+      llm_profile_ids?: number[]; // ordered failover chain; [] = unbound
       max_turns?: number;
       run_seconds?: number;
       web_search?: boolean;

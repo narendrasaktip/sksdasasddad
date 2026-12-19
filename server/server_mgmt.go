@@ -474,8 +474,9 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 		RunSeconds       *int  `json:"run_seconds"`
 		WebSearch        *bool `json:"web_search"`
 		InteractiveShell *bool `json:"interactive_shell"`
-		// llm_profile_id is tri-state: field omitted = leave unchanged; explicit null = unbind (follow task/global); number = bind that profile.
-		LLMProfileID json.RawMessage `json:"llm_profile_id"`
+		// llm_profile_ids is the ordered agent failover chain; llm_profile_id is the legacy single binding.
+		LLMProfileIDs json.RawMessage `json:"llm_profile_ids"`
+		LLMProfileID  json.RawMessage `json:"llm_profile_id"`
 		// P3 post-trigger handling policy (the three are optional as a group; providing any one writes the whole set; none provided = leave unchanged).
 		TriggerRunMode     *string `json:"trigger_run_mode"`
 		TriggerMergeMode   *string `json:"trigger_merge_mode"`
@@ -486,13 +487,38 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profileChanged := false
-	if req.LLMProfileID != nil { // key present (number or null)
+	if req.LLMProfileIDs != nil { // key present (array or null)
+		var ids []int64
+		if err := json.Unmarshal(req.LLMProfileIDs, &ids); err != nil {
+			writeErr(w, 400, "invalid llm_profile_ids format")
+			return
+		}
+		seen := map[int64]bool{}
+		clean := make([]int64, 0, len(ids))
+		for _, id := range ids {
+			if id <= 0 || seen[id] {
+				writeErr(w, 400, "invalid or duplicate LLM profile id")
+				return
+			}
+			seen[id] = true
+			if _, ok := s.loadProfileConfig(id); !ok {
+				writeErr(w, 400, "the specified LLM profile does not exist or is invalid")
+				return
+			}
+			clean = append(clean, id)
+		}
+		if err := pg.SetAgentLLMProfiles(a.Key, clean); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		profileChanged = true
+	} else if req.LLMProfileID != nil { // legacy single binding (number or null)
 		var id *int64
 		if err := json.Unmarshal(req.LLMProfileID, &id); err != nil {
 			writeErr(w, 400, "invalid llm_profile_id format")
 			return
 		}
-		if id != nil { // bind: validate the target profile
+		if id != nil {
 			if _, ok := s.loadProfileConfig(*id); !ok {
 				writeErr(w, 400, "the specified LLM profile does not exist or is invalid")
 				return

@@ -822,6 +822,7 @@ CREATE TABLE IF NOT EXISTS agents (
     builtin           BOOLEAN NOT NULL DEFAULT true,
     enabled           BOOLEAN NOT NULL DEFAULT true,
     llm_profile_id    BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL,
+    llm_profile_ids   JSONB  NOT NULL DEFAULT '[]'::jsonb,
     current_prompt_id BIGINT,
     max_turns         INTEGER NOT NULL DEFAULT 0,
     run_seconds       INTEGER NOT NULL DEFAULT 3600,
@@ -843,6 +844,11 @@ CREATE TABLE IF NOT EXISTS agents (
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_run_mode     TEXT    NOT NULL DEFAULT 'serial';
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_merge_mode   TEXT    NOT NULL DEFAULT 'all';
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_max_parallel INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS llm_profile_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+UPDATE agents
+SET llm_profile_ids = jsonb_build_array(llm_profile_id)
+WHERE llm_profile_id IS NOT NULL
+  AND COALESCE(jsonb_array_length(llm_profile_ids), 0) = 0;
 -- per-agent LLM binding (agent-level default model): the column has been in the CREATE above since the first version;
 -- this ALTER is only a fallback for very old databases (idempotent).
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS llm_profile_id BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL;
