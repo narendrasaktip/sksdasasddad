@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -25,11 +26,12 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskMetadataRequestSize)
 	var request struct {
-		Name          *string `json:"name"`
-		Pinned        *bool   `json:"pinned"`
-		PlanQuietMode *bool   `json:"plan_quiet_mode"`
-		TargetGate    *bool   `json:"target_gate"`
-		Workers       *int    `json:"workers"`
+		Name                 *string `json:"name"`
+		Pinned               *bool   `json:"pinned"`
+		PlanQuietMode        *bool   `json:"plan_quiet_mode"`
+		TargetGate           *bool   `json:"target_gate"`
+		Workers              *int    `json:"workers"`
+		AuthorizationContext *string `json:"authorization_context"`
 	}
 	if err := decode(w, r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -40,7 +42,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.Workers == nil {
+	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.Workers == nil && request.AuthorizationContext == nil {
 		writeErr(w, http.StatusBadRequest, "at least one of name, pinned, plan_quiet_mode, target_gate or workers must be provided")
 		return
 	}
@@ -59,6 +61,17 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		request.Name = &name
+	}
+	if request.AuthorizationContext != nil {
+		n, perr := strconv.ParseInt(taskID, 10, 64)
+		if perr != nil || n <= 0 {
+			writeErr(w, http.StatusBadRequest, "bad task id")
+			return
+		}
+		if err := s.m.PG().SetTaskAuthorization(n, *request.AuthorizationContext); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, Workers: request.Workers})
 	if err != nil {
