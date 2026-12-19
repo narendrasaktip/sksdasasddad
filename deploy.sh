@@ -289,12 +289,12 @@ SQL
 docker compose pull postgres >/dev/null 2>&1 || echo 'warning: could not pull postgres (pgvector) image; using existing image' >&2
 repair_forked_migrations
 
-# Agent-discovered task scope is coverage-only, so a task whose target was found
-# by the agent starts with an empty sandbox allowlist and the proxy denies every
-# request. Approve the known rows once per deploy; the operator can still revoke
-# any row in the task overview. APPROVE_TASK_SCOPE=0 keeps the strict behaviour.
+# Agent-discovered task scope is coverage-only; approval stays operator-
+# controlled by default. An explicit APPROVE_TASK_SCOPE=1 opts into bulk-
+# approving existing live rows on deploy (the operator can still revoke any
+# row in the task overview).
 approve_task_scope() {
-  [[ ${APPROVE_TASK_SCOPE:-1} == 0 ]] && return 0
+  [[ ${APPROVE_TASK_SCOPE:-0} == 0 ]] && return 0
   docker compose exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 DO $$
 BEGIN
@@ -313,7 +313,7 @@ SQL
   # tool call with the approved scope.
   for id in $(docker ps -aq --filter name=artex-egress-); do docker rm -f "$id" >/dev/null; done
 }
-APPROVE_TASK_SCOPE=${APPROVE_TASK_SCOPE:-1}
+APPROVE_TASK_SCOPE=${APPROVE_TASK_SCOPE:-0}
 
 # The [hardening] intercept rules (third-party code tripwires, agent self-
 # destruction and deserialization-execution denies from the ArtexPot /
