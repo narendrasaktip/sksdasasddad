@@ -1733,8 +1733,25 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                             </span>
                           )}
                         </div>
-                        <div className="space-y-1.5 p-2">
-                          <div className="grid gap-0.5">
+                        						<div className="space-y-1.5 p-2">
+                        						  {llmResolutions?.planner && (
+                        						    <div className="flex items-center gap-1.5 rounded bg-muted/40 px-2 py-1">
+                        						      <span className="text-[10px] font-medium text-muted-foreground">{t("Planner profile")}</span>
+                        						      <span
+                        						        className={cn(
+                        						          "size-1.5 shrink-0 rounded-full",
+                        						          llmResolutions.planner.available ? "bg-emerald-500" : "bg-destructive",
+                        						        )}
+                        						      />
+                        						      <span
+                        						        className="truncate"
+                        						        title={[llmResolutions.planner.name, llmResolutions.planner.model].filter(Boolean).join(" · ")}
+                        						      >
+                        						        {llmResolutions.planner.name || t("unknown")}
+                        						      </span>
+                        						    </div>
+                        						  )}
+                        						  <div className="grid gap-0.5">
                             {rotation.proof.profiles.length === 0 ? (
                               <p className="text-muted-foreground">{t("No worker calls recorded yet.")}</p>
                             ) : (

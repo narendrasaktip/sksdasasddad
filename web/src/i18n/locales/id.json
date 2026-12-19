@@ -3095,5 +3095,6 @@
   "Enable anyway": "Enable anyway",
   "optional": "optional",
   "To fix:": "To fix:",
-  "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)"
+  "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
+  "Planner profile": "Planner profile"
 }
