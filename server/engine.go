@@ -706,6 +706,9 @@ type steerHooks struct {
 	// refusals counts provider-refusal recovery nudges (ARTEX_REFUSAL_RETRY, default 1).
 	refusals     *atomic.Int64
 	refusalLimit int
+	// authorization is the task's operator-provided authorization context, appended
+	// to the refusal reminder so the retry carries the engagement scope/basis.
+	authorization string
 }
 
 // Default number of reruns for idle turns (thinking only, neither body text nor tool
@@ -810,7 +813,11 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 		if h.refusals != nil && h.refusalLimit > 0 {
 			if n := h.refusals.Add(1); n <= int64(h.refusalLimit) {
 				log.Printf("[work %s] provider refused the turn (stop_reason=%s), injecting authorized-test reminder (%d/%d)", h.label, stop, n, h.refusalLimit)
-				return false, []string{refusalNudge}, ""
+				nudge := refusalNudge
+				if strings.TrimSpace(h.authorization) != "" {
+					nudge += "\n\nEngagement authorization context (operator-provided):\n" + h.authorization
+				}
+				return false, []string{nudge}, ""
 			}
 		}
 		log.Printf("[work %s] provider refused the turn (stop_reason=%s), not injecting an idle-turn rerun", h.label, stop)
@@ -1636,17 +1643,19 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	}
 	// nudges deliberately sits outside the model_error rerun loop: the idle-turn rerun
 	// cap is a per-intent total, and one rerun round must not reset it back to zero.
-	hooks := steerHooks{
-		inner:        t.Guard.Hooks(),
-		drain:        func() (string, bool) { return e.drainSteer(iid) },
-		nudges:       &atomic.Int64{},
-		limit:        e.emptyTurnNudgeLimit(),
-		label:        label,
-		budget:       meter,
-		refusals:     &atomic.Int64{},
-		refusalLimit: refusalNudgeLimit(),
-	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	authContext, _ := e.m.pg.GetTaskAuthorization(wTaskID)
+	hooks := steerHooks{
+		inner:         t.Guard.Hooks(),
+		drain:         func() (string, bool) { return e.drainSteer(iid) },
+		nudges:        &atomic.Int64{},
+		limit:         e.emptyTurnNudgeLimit(),
+		label:         label,
+		budget:        meter,
+		refusals:      &atomic.Int64{},
+		refusalLimit:  refusalNudgeLimit(),
+		authorization: authContext,
+	}
 	e.BeginLLMCall(t.ID)
 	var reason harness.TerminalReason
 	var wrote agent.WriteCounts
