@@ -80,6 +80,10 @@ RUN npm install -g "puppeteer-core@${PUPPETEER_CORE_VERSION}" \
     && rm -rf /root/.npm
 
 COPY --from=wrap-build /out/artex-exec-wrap /usr/local/bin/artex-exec-wrap
+
+# Bundled ffuf wordlists: the agent runs in the image, not in the panel.
+COPY wordlists/ /opt/wordlists/
+RUN chmod -R a+rX /opt/wordlists
 # The panel already links sqlmap, searchsploit, msfconsole, msfvenom and rockyou;
 # -f so the inherited links are not a "File exists" failure. testssl is the one
 # the panel does not carry.
@@ -128,5 +132,7 @@ ENV HOME=/home/exec \
     TERM=xterm \
     NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
     DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true \
-    BBOT_CONFIG_DIR=/root/.config/bbot
+    BBOT_CONFIG_DIR=/root/.config/bbot \
+    WORDLISTS_DIR=/opt/wordlists \
+    FFUF_WORDLISTS_DIR=/opt/wordlists
 CMD ["sleep", "infinity"]

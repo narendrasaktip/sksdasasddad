@@ -717,13 +717,34 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// finding_list still shows those rows, with status, so the planner can see them.
 	out["findings_total"] = countActionableFindings(vulnNodes)
 	out["facts"] = len(factNodes) // number of exploration facts/conclusions (including negative conclusions)
-	// Stagnation surfacing (#99): repeated finished directions with no findings
-	// since their first attempt. Self-describing payload — the instruction ships
-	// with the data so no prompt-template change is needed on deployed installs.
-	if stale := detectStagnation(recentDone, vulnNodes); len(stale) > 0 {
-		out["stagnation_warning"] = map[string]any{
-			"directions":  stale,
-			"instruction": "these directions were dispatched repeatedly with zero findings produced since their first attempt — do NOT re-dispatch the same approach again; open a materially different direction, or judge the goal on the existing evidence instead of grinding",
+	// Planner-only directives: unlocked chains and information-gain stagnation.
+	if planning {
+		activeIntents := make([]*db.Node, 0, len(fr)+len(running)+len(paused))
+		seenActive := make(map[int64]bool, len(fr)+len(running)+len(paused))
+		addActive := func(nodes []*db.Node) {
+			for _, n := range nodes {
+				if n != nil && !seenActive[n.ID] {
+					seenActive[n.ID] = true
+					activeIntents = append(activeIntents, n)
+				}
+			}
+		}
+		addActive(fr)
+		addActive(running)
+		addActive(paused)
+		chains := perceiveUnlockedChains(factNodes, vulnNodes, activeIntents, nil)
+		if len(chains) > 0 {
+			out["unlocked_chains"] = chains
+		}
+		stale := detectInfoGainStagnationWithOptions(recentDone, factNodes, vulnNodes, stagnationOverviewContext{
+			UnlockedChains: chains,
+			ActiveIntents:  activeIntents,
+		})
+		if len(stale) > 0 {
+			out["stagnation_warning"] = map[string]any{
+				"directions":  stale,
+				"instruction": stagnationWarningInstruction(stale),
+			}
 		}
 	}
 	// findings are the task's highest-value output → the overview carries the latest
@@ -2886,21 +2907,11 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 				}
 				return actool.Errorf("intent_id does not belong to this task or its directly related tasks"), nil
 			}
-			acts, _, err := t.ts.ActivityListWithSources(id, 0, 1000)
+			resultAct, fallback, err := latestWorkerOutputActivity(t.ts, id, true)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			var chosen, fallback *db.Activity
-			for i := range acts {
-				switch acts[i].Kind {
-				case "result":
-					chosen = &acts[i]
-					fallback = &acts[i]
-				case "text":
-					fallback = &acts[i]
-				}
-			}
-			pick := chosen
+			pick := resultAct
 			if pick == nil {
 				pick = fallback
 			}
@@ -2916,13 +2927,7 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 			if detail == "" {
 				detail = pick.Summary
 			}
-			result := map[string]any{
-				"intent_id": id, "final_text": detail,
-				"summary": pick.Summary, "is_error": pick.IsError,
-			}
-			if intentNode.Inherited {
-				inheritedMap(result, intentNode.SourceTaskID)
-			}
+			result := workerOutputMap(id, intentNode, pick, detail)
 			return jsonResult(result)
 		})
 }

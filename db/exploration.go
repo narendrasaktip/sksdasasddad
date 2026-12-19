@@ -367,6 +367,38 @@ func (s *ExplorationStore) UpdateGoalPayload(id int64, text, vulnclass string) e
 	return nil
 }
 
+// WaiveGoal marks an open goal abandoned with an operator sign-off: the goal is
+// settled without destroying the goal record, and the sign-off reason is stamped
+// into the payload so the completion trail stays honest about HOW the goal closed.
+func (s *ExplorationStore) WaiveGoal(id int64, reason string) error {
+	var raw []byte
+	if err := s.db.QueryRow(`SELECT payload FROM exploration_nodes WHERE id=$1 AND exploration_id=$2 AND kind='goal' AND state='open'`, id, s.expID).Scan(&raw); err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("open goal does not exist")
+		}
+		return err
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return err
+	}
+	payload["waived_by_operator"] = true
+	payload["waiver_reason"] = reason
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET payload=$1, state='abandoned', content_version=content_version+1 WHERE id=$2 AND exploration_id=$3 AND kind='goal' AND state='open'`,
+		string(normalized), id, s.expID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("open goal does not exist")
+	}
+	return nil
+}
+
 // DeleteGoal hard-deletes a goal node; scoped to kind='goal' so it can never drop
 // an intent/fact by id. The edges (spawns) and anchors reference it with ON DELETE
 // CASCADE, so they go with it; activity.node_id is ON DELETE SET NULL. Returns an
@@ -1864,6 +1896,42 @@ FROM activity WHERE exploration_id=$1 AND id>$2 ORDER BY id LIMIT $3`, s.expID, 
 	return out, cursor, rows.Err()
 }
 
+// LatestWorkerOutput returns the newest result and newest text activity of one
+// node, using two bounded indexed queries instead of scanning the entire
+// activity history.
+func (s *ExplorationStore) LatestWorkerOutput(nodeID int64) (result, text *Activity, err error) {
+	if s == nil || s.db == nil || nodeID <= 0 {
+		return nil, nil, nil
+	}
+	const cols = `id, node_id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''), metadata, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, main_seg`
+	queryKind := func(kind string) (*Activity, error) {
+		rows, err := s.db.Query(`SELECT `+cols+`
+FROM activity WHERE exploration_id=$1 AND node_id=$2 AND kind=$3
+ORDER BY id DESC LIMIT 1`, s.expID, nodeID, kind)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return nil, rows.Err()
+		}
+		a, err := scanActivity(rows)
+		if err != nil {
+			return nil, err
+		}
+		return &a, nil
+	}
+	result, err = queryKind("result")
+	if err != nil {
+		return nil, nil, err
+	}
+	text, err = queryKind("text")
+	if err != nil {
+		return nil, nil, err
+	}
+	return result, text, nil
+}
+
 // ActivityContainingEvidence returns the newest activity recorded for nodeID
 // whose summary or full detail contains one of the given evidence lines (#124
 // row 1). ok is false when no recorded activity carries any of them. The match
@@ -1960,6 +2028,7 @@ func (s *ExplorationStore) ActivityListForTerminalIntent(nodeID, sinceID int64, 
 	}
 	rows, err := s.db.Query(`SELECT a.id, a.node_id, COALESCE(a.worker,''), COALESCE(a.kind,''),
 		COALESCE(a.tool,''), COALESCE(a.tool_use_id,''), a.is_error, COALESCE(a.summary,''),
+		CASE WHEN a.kind='result' AND a.metadata ? 'debrief' THEN jsonb_build_object('debrief', a.metadata->'debrief') ELSE '{}'::jsonb END,
 		a.created_at, a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_write_tokens
 	FROM activity a
 	JOIN exploration_nodes n ON n.id=a.node_id AND n.exploration_id=a.exploration_id
@@ -1975,8 +2044,8 @@ func (s *ExplorationStore) ActivityListForTerminalIntent(nodeID, sinceID int64, 
 	cursor := sinceID
 	for rows.Next() {
 		var a Activity
-		if err := rows.Scan(&a.ID, &a.NodeID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError, &a.Summary, &a.CreatedAt,
-			&a.InputTokens, &a.OutputTokens, &a.CacheReadTokens, &a.CacheWriteTokens); err != nil {
+		a, err := scanTerminalActivityDebrief(rows)
+		if err != nil {
 			return nil, sinceID, err
 		}
 		if a.ID > cursor {
@@ -1985,6 +2054,20 @@ func (s *ExplorationStore) ActivityListForTerminalIntent(nodeID, sinceID int64, 
 		out = append(out, a)
 	}
 	return out, cursor, rows.Err()
+}
+
+func scanActivity(rows *sql.Rows) (Activity, error) {
+	var a Activity
+	err := rows.Scan(&a.ID, &a.NodeID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError, &a.Summary, &a.Metadata, &a.CreatedAt,
+		&a.InputTokens, &a.OutputTokens, &a.CacheReadTokens, &a.CacheWriteTokens, &a.MainSeg)
+	return a, err
+}
+
+func scanTerminalActivityDebrief(rows *sql.Rows) (Activity, error) {
+	var a Activity
+	err := rows.Scan(&a.ID, &a.NodeID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError, &a.Summary, &a.Metadata, &a.CreatedAt,
+		&a.InputTokens, &a.OutputTokens, &a.CacheReadTokens, &a.CacheWriteTokens)
+	return a, err
 }
 
 // ActivitySessionFilter selects one UI "session" within a task's activity stream.

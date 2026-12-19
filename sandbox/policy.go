@@ -352,7 +352,23 @@ func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision
 	}
 }
 
-// CheckURL validates a navigation/fetch URL against the task scope allowlist.
+// Check enforces the policy on host:port without dialling: it logs a denial or
+// resolve failure and returns the address DialPinned would dial.
+func (p *EgressPolicy) Check(ctx context.Context, host string, port int, protocol string) (netip.Addr, error) {
+	if port <= 0 || port > 65535 {
+		p.logDecision(host, port, "", protocol, "deny", 0)
+		return netip.Addr{}, fmt.Errorf("egress denied: invalid port %d", port)
+	}
+	addrs, err := p.resolveAllowed(ctx, host)
+	if err != nil {
+		p.logDecision(host, port, "", protocol, "deny", 0)
+		return netip.Addr{}, err
+	}
+	p.logDecision(host, port, addrs[0].String(), protocol, "allow", 0)
+	return addrs[0], nil
+}
+
+// CheckURL validates navigation/fetch URL against task scope allowlist.
 // Only http/https/ws/wss schemes are permitted. Literal IPs must match
 // ScopeCIDRs (blocking IMDS, loopback, RFC1918, and arbitrary non-scope IPs).
 // Domains must match ScopeDomains; if DNS resolution returns addresses, at

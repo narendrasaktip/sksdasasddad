@@ -247,10 +247,10 @@ func TestProxyWithoutCredentials(t *testing.T) {
 		"socks5://user@proxy.test:1080":        "socks5://proxy.test:1080",
 		" https://u:p%40ss@proxy.test:8443/ ":  "https://proxy.test:8443/",
 		"http://user:pa:ss@[2001:db8::1]:3128": "http://[2001:db8::1]:3128",
-		"user:pass@proxy.test:3128": "http://proxy.test:3128", // scheme defaults to http
+		"user:pass@proxy.test:3128":            "http://proxy.test:3128", // scheme defaults to http
 		"http://user:pass@proxy.test:notaport": "",
-		"http://user:pa ss@proxy.test:3128": "",
-		"//user:pass@proxy.test:3128": "http://proxy.test:3128",
+		"http://user:pa ss@proxy.test:3128":    "",
+		"//user:pass@proxy.test:3128":          "http://proxy.test:3128",
 	} {
 		if got := proxyWithoutCredentials(raw); got != want {
 			t.Errorf("proxyWithoutCredentials(%q) = %q, want %q", raw, got, want)

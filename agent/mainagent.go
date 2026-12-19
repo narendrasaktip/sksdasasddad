@@ -147,11 +147,11 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		// Web search is built in withWebSearch (added to Tools above) so its calls
 		// can be retried; agentcore must not add a second, unwrapped one.
 		EnableWebSearch: false,
-		WorkingDir:            mainDir, // the main run directory <workDir>/tasks/<taskID>/main
-		ToolOutputDir:         TaskToolOutputDir(m.workDir, taskID, mainDir),
-		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
-		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window
-		Todos:                 actool.NewTodoStore(),                  // session-level temporary todos (TodoWrite), planning only, dropped on exit
+		WorkingDir:      mainDir, // the main run directory <workDir>/tasks/<taskID>/main
+		ToolOutputDir:   TaskToolOutputDir(m.workDir, taskID, mainDir),
+		MaxTurns:        m.maxTurns,                             // 0 = unlimited (configurable in agent management)
+		Compaction:      compactionConfig(m.compactionWindow()), // long chats stay within the window
+		Todos:           actool.NewTodoStore(),                  // session-level temporary todos (TodoWrite), planning only, dropped on exit
 		// hitting the budget (steps) → the SDK runs wrap-up: output a one-line progress summary to the user. Prompt and wrap-up rounds are editable in the backend (default 10 rounds).
 		Settlement:   wrapupSettlement("mainagent", nil),
 		NonStreaming: m.nonStreaming(), // when this profile selects non-streaming, use Provider.Complete

@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"bufio"
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
@@ -19,6 +20,19 @@ import (
 // unsupported or stacked, or nothing decodes. A truncated or corrupt stream
 // yields what decoded before the error. The output is bounded because the body
 // comes from the target.
+// HTTP deflate is zlib (RFC 9110); some servers send a raw deflate stream.
+// RFC 1950 defines the zlib header. Peek because zlib.NewReader consumes bytes
+// on failure, preventing a stream retry as raw flate.
+func newDeflateReader(r io.Reader) (io.Reader, error) {
+	br := bufio.NewReader(r)
+	prefix, _ := br.Peek(2)
+	if len(prefix) == 2 && prefix[0]&0x0f == 8 && prefix[0]>>4 <= 7 &&
+		prefix[1]&0x20 == 0 && (uint16(prefix[0])<<8|uint16(prefix[1]))%31 == 0 {
+		return zlib.NewReader(br)
+	}
+	return flate.NewReader(br), nil
+}
+
 func decodeBody(header http.Header, body []byte, limit int) (out []byte, ok bool) {
 	enc := strings.ToLower(strings.TrimSpace(header.Get("Content-Encoding")))
 	if enc == "" || enc == "identity" || len(body) == 0 || strings.Contains(enc, ",") {

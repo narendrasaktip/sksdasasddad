@@ -54,8 +54,12 @@ CREATE TABLE IF NOT EXISTS exchanges (
   content_type TEXT,
   req_len      INTEGER,
   resp_len     INTEGER,
-  path         TEXT
-);
+  path         TEXT,
+  task_id      TEXT NOT NULL DEFAULT '',
+  duration_ms  INTEGER NOT NULL DEFAULT 0,
+  incomplete   INTEGER NOT NULL DEFAULT 0,
+  wire_error   TEXT NOT NULL DEFAULT ''
+  );
 -- Replaces idx_ex_host(host): host lists skip the ts sort and Hosts() reads only the index.
 CREATE INDEX IF NOT EXISTS idx_ex_host_ts ON exchanges(host, ts);
 DROP INDEX IF EXISTS idx_ex_host;
@@ -240,12 +244,19 @@ const TrafficGetDescription = "Fetch the raw request/response of one captured tr
 
 // Traffic runs the recording proxy and owns the file tree + index.
 type Traffic struct {
-	dir   string
-	addr  string
-	db    *sql.DB
-	wmu   sync.Mutex // serializes record() vs DeleteHost (incl. blob GC)
-	seq   atomic.Int64
-	proxy *mproxy.Proxy
+	dir                string
+	addr               string
+	db                 *sql.DB
+	wmu                sync.Mutex // serializes record() vs DeleteHost (incl. blob GC)
+	sigCacheMu         sync.Mutex
+	sigCacheGen        uint64
+	sigCache           map[string]signalCacheEntry
+	sigScanBeforeCache func() // test-only hook invoked after SQLite scan, before caching
+	observer           atomic.Pointer[func(Observed)]
+	observerMu         sync.Mutex
+	extraObservers     []func(Observed)
+	seq                atomic.Int64
+	proxy              *mproxy.Proxy
 	// fts reports whether the full-text index is available. False on a driver
 	// build without FTS5: recording and metadata search still work, body search
 	// degrades to unsupported rather than erroring.
@@ -459,6 +470,9 @@ func (t *Traffic) initIndex() error {
 	if _, err := conn.ExecContext(ctx, indexSchema); err != nil {
 		return err
 	}
+	if err := ensureExchangesWireColumns(ctx, conn); err != nil {
+		return err
+	}
 	if err := ensureExchangeRewritesHookColumns(ctx, conn); err != nil {
 		return err
 	}
@@ -518,6 +532,44 @@ func ensureExchangeRewritesHookColumns(ctx context.Context, conn *sql.Conn) erro
 		{"hook_version", `ALTER TABLE exchange_rewrites ADD COLUMN hook_version INTEGER`},
 	} {
 		if existing[col.name] {
+			continue
+		}
+		if _, err := conn.ExecContext(ctx, col.ddl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureExchangesWireColumns adds task attribution, duration and wire-state
+// columns to indexes created before those features existed.
+func ensureExchangesWireColumns(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx, `PRAGMA table_info(exchanges)`)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, col := range []struct{ name, ddl string }{
+		{"task_id", `ALTER TABLE exchanges ADD COLUMN task_id TEXT NOT NULL DEFAULT ''`},
+		{"duration_ms", `ALTER TABLE exchanges ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`},
+		{"incomplete", `ALTER TABLE exchanges ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0`},
+		{"wire_error", `ALTER TABLE exchanges ADD COLUMN wire_error TEXT NOT NULL DEFAULT ''`},
+	} {
+		if have[col.name] {
 			continue
 		}
 		if _, err := conn.ExecContext(ctx, col.ddl); err != nil {
@@ -922,6 +974,7 @@ type storedBody struct {
 	inline []byte
 	hash   string
 	index  string
+	err    error
 }
 
 // spill decides where one body lives. Small bodies stay inline. Large ones are
@@ -989,18 +1042,19 @@ func (t *Traffic) spillAt(body []byte, contentType string, maxInline int) stored
 	blobDir := filepath.Join(t.dir, "_blobs", "sha256", h[:2])
 	if err := os.MkdirAll(blobDir, 0o700); err != nil {
 		slog.Error("[traffic] failed to create blob directory", "err", err)
-		return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
+		return storedBody{inline: clipBytes(body, blobPreview), index: indexText(), err: err}
 	}
 	if err := os.Chmod(blobDir, 0o700); err != nil {
 		slog.Error("[traffic] failed to restrict blob directory", "err", err)
 	}
 	blobPath := filepath.Join(blobDir, h+".bin")
-	if _, err := os.Stat(blobPath); os.IsNotExist(err) {
-		if err := os.WriteFile(blobPath, body, 0o600); err != nil {
+	if !blobMatches(blobPath, body) {
+		if err := writeBlobAtomic(blobDir, blobPath, h, body); err != nil {
 			slog.Error("[traffic] failed to write blob", "hash", h, "err", err)
-			return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
+			return storedBody{inline: clipBytes(body, blobPreview), index: indexText(), err: err}
 		}
-	} else if err := os.Chmod(blobPath, 0o600); err != nil {
+	}
+	if err := os.Chmod(blobPath, 0o600); err != nil {
 		slog.Error("[traffic] failed to restrict blob", "hash", h, "err", err)
 	}
 	sb := storedBody{hash: h, index: indexText()}
@@ -1010,6 +1064,35 @@ func (t *Traffic) spillAt(body []byte, contentType string, maxInline int) stored
 		sb.inline = []byte(binaryTag(contentType, body))
 	}
 	return sb
+}
+
+// blobMatches reports whether path is a regular file holding exactly body.
+// A truncated or stale file left by an interrupted write is not reusable.
+func blobMatches(path string, body []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(body)) {
+		return false
+	}
+	buf := make([]byte, 64*1024)
+	for off := 0; off < len(body); {
+		n := len(buf)
+		if n > len(body)-off {
+			n = len(body) - off
+		}
+		if _, err := io.ReadFull(f, buf[:n]); err != nil {
+			return false
+		}
+		if !bytes.Equal(buf[:n], body[off:off+n]) {
+			return false
+		}
+		off += n
+	}
+	return true
 }
 
 // binaryTypes are content-type prefixes whose bodies are never worth indexing or
@@ -1643,7 +1726,9 @@ FROM exchange_bodies b JOIN exchanges e ON e.id=b.id WHERE b.id=?`, id).
 func assembleRaw(head string, body []byte, blob sql.NullString, total int) string {
 	var b strings.Builder
 	b.WriteString(head)
-	b.WriteByte('\n')
+	if !strings.HasSuffix(head, "\r\n\r\n") && !strings.HasSuffix(head, "\n\n") {
+		b.WriteByte('\n')
+	}
 	b.Write(body)
 	if blob.Valid && blob.String != "" {
 		fmt.Fprintf(&b, "\n…[truncated] @blob sha256:%s (len=%d)", blob.String, total)
@@ -1719,6 +1804,7 @@ func (t *Traffic) DeleteHost(host string) (int64, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, errors.Join(fmt.Errorf("commit traffic index deletion: %w", err), restoreTrees(stageDir, moves))
 	}
+	t.clearSignalCache()
 	t.reapStage(stageDir)
 	if n > 0 {
 		t.reclaim()
@@ -1768,6 +1854,7 @@ func (t *Traffic) DeleteAll() (deleted int64, reclaimed int64, err error) {
 	if err := tx.Commit(); err != nil {
 		return 0, 0, errors.Join(fmt.Errorf("commit traffic index deletion: %w", err), restoreTrees(stageDir, moves))
 	}
+	t.clearSignalCache()
 	t.reapStage(stageDir)
 	if err := t.gcBlobs(); err != nil {
 		return deleted, 0, err
@@ -2275,7 +2362,11 @@ func (t *Traffic) deleteArchivedHosts(hosts []string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	t.clearSignalCache()
+	return nil
 }
 
 func pathWithin(root, candidate string) bool {
@@ -2334,6 +2425,7 @@ func (s *HostDeleteStage) Commit() error {
 	// Unlinking the staged trees is what used to hold the write lock for hours;
 	// it now runs in the background, while collection below only needs them to be
 	// out of the live tree — which the staging rename already guaranteed.
+	s.traffic.clearSignalCache()
 	s.traffic.reapStage(s.stageDir)
 	s.traffic.reclaim()
 	var errs []error
@@ -2942,7 +3034,7 @@ func (t *Traffic) Tools() []actool.CoreTool {
 		},
 	})
 
-	return []actool.CoreTool{search, get, blob, messages, replay}
+	return []actool.CoreTool{search, get, blob, messages, replay, t.identityDiffTool(), t.surfaceTool(), t.aiSurfaceTool(), t.signalsTool()}
 }
 
 // SeedToolMetas returns the traffic tools built on a ZERO receiver, for seeding the

@@ -21,6 +21,12 @@ type TrafficCaptureChecker interface {
 	TrafficExists(ctx context.Context, trafficID string) (bool, error)
 }
 
+// TaskTrafficCaptureChecker is implemented by a FindingRecorder that can check
+// whether a captured exchange exists AND belongs to a specific task.
+type TaskTrafficCaptureChecker interface {
+	TrafficExistsForTask(ctx context.Context, taskID int64, trafficID string) (bool, error)
+}
+
 func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = r }
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }
 func (p *Planner) SetFindingRecorder(r FindingRecorder)   { p.findingRecorder = r }

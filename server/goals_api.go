@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,9 +101,53 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text      string `json:"text"`
 		VulnClass string `json:"vulnclass"`
+		State     string `json:"state"`
+		Reason    string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	if body.State == "abandoned" {
+		reason := strings.TrimSpace(body.Reason)
+		if reason == "" {
+			writeErr(w, 400, "waiving a goal requires a reason")
+			return
+		}
+		if strings.TrimSpace(body.Text) != "" || strings.TrimSpace(body.VulnClass) != "" {
+			writeErr(w, 400, "a waiver cannot also edit text or vulnclass; use a separate request")
+			return
+		}
+		node, err := t.Store.GetNode(gid)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if node == nil || node.Kind != db.KindGoal {
+			writeErr(w, 404, "goal not found")
+			return
+		}
+		if node.State != "open" {
+			writeErr(w, 409, fmt.Sprintf("only an open goal can be waived (goal is %q)", node.State))
+			return
+		}
+		text := goalDTO(node).Text
+		if err := t.Store.WaiveGoal(gid, reason); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		t.NotifyGoalWaived(text, reason)
+		s.reviveTask(t)
+		updated, _ := t.Store.GetNode(gid)
+		if updated == nil {
+			writeErr(w, 500, "failed to read the goal back after waiver")
+			return
+		}
+		writeJSON(w, 200, goalDTO(updated))
+		return
+	}
+	if body.State != "" {
+		writeErr(w, 400, "state must be \"abandoned\" (operator waiver with a reason); editing text/vulnclass uses a request without state")
 		return
 	}
 	text := strings.TrimSpace(body.Text)

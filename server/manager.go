@@ -2214,9 +2214,16 @@ func (t *Task) Notify() {
 // round so it can spell out which intent finished (+ its output). Events pile up
 // (debounce) until the round drains them via drainTriggers.
 func (t *Task) NotifyDone(intentID int64) {
+	t.NotifyDoneWithResult(intentID, 0)
+}
+
+// NotifyDoneWithResult is NotifyDone carrying the exact result activity so a
+// retry publishing before the planner renders cannot be attributed to an older
+// completion wake-up.
+func (t *Task) NotifyDoneWithResult(intentID, resultActivityID int64) {
 	if intentID > 0 {
 		t.trigMu.Lock()
-		t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "done", IntentID: intentID})
+		t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "done", IntentID: intentID, ResultActivityID: resultActivityID})
 		t.trigMu.Unlock()
 	}
 	t.Notify()
@@ -2287,6 +2294,23 @@ func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	}
 	t.trigMu.Lock()
 	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "goal_edited", OldGoal: oldText, NewGoal: newText})
+	t.trigMu.Unlock()
+	t.Notify()
+}
+
+// NotifyGoalWaived records that the operator waived a goal (via overview goal
+// management, {"state":"abandoned"} sign-off), then wakes the planner so the next
+// round spells out which goal was signed off and why.
+func (t *Task) NotifyGoalWaived(text, reason string) {
+	text, reason = strings.TrimSpace(text), strings.TrimSpace(reason)
+	if text == "" {
+		return
+	}
+	if reason == "" {
+		reason = "no reason recorded"
+	}
+	t.trigMu.Lock()
+	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "goal_waived", Detail: text + " — operator sign-off reason: " + reason})
 	t.trigMu.Unlock()
 	t.Notify()
 }

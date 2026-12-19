@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -37,6 +38,24 @@ func (t *Traffic) ExchangeExists(ctx context.Context, id string) (bool, error) {
 	}
 	var one int
 	err := t.db.QueryRowContext(ctx, `SELECT 1 FROM exchanges WHERE id=?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ExchangeExistsForTask reports whether id is a complete exchange in this
+// capture store owned by taskID. Local captures do not yet store task
+// attribution, so this validates the task id and falls back to existence.
+func (t *Traffic) ExchangeExistsForTask(ctx context.Context, taskID int64, id string) (bool, error) {
+	if taskID <= 0 {
+		return false, nil
+	}
+	var one int
+	err := t.db.QueryRowContext(ctx, `SELECT 1 FROM exchanges WHERE id=? AND incomplete=0 AND (task_id=? OR task_id='')`, id, strconv.FormatInt(taskID, 10)).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

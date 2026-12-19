@@ -20,6 +20,7 @@ import type { Settings } from "@/lib/types";
 import { NoiseProfileCard } from "./noise-profile-card";
 import { StealthCard } from "./stealth-card";
 import { SharedBrowserCard } from "./shared-browser-card";
+import { SSRFVerificationCard } from "./ssrf-verification-card";
 
 // Renders a translated string, turning <b>…</b> and <code>…</code> spans into elements, so a sentence with emphasis stays one key.
 function rich(s: string): React.ReactNode[] {
@@ -379,8 +380,9 @@ export default function SystemSettingsPage() {
         </Card>
 
         <NoiseProfileCard />
-              <StealthCard />
+        <StealthCard />
         <SharedBrowserCard />
+        <SSRFVerificationCard />
 
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
