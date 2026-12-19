@@ -35,6 +35,7 @@ type ChatAgent struct {
 	proxyAddr      string
 	proxyCACert    string
 	webSearch      WebSearchOpts
+	skillEnv       []string     // operator-configured skill API key env (empty = none)
 	guard          *guard.Guard // optional; nil disables intercept hooks for chat
 	nonStreamingFn func() bool  // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn   func() bool  // resolver: use experimental noa compaction? (nil = off)
@@ -73,6 +74,10 @@ func (c *ChatAgent) SetProxy(addr, caCert string) { c.proxyAddr, c.proxyCACert =
 
 // SetWebSearch selects the web_search backend for the chat agent (off by default).
 func (c *ChatAgent) SetWebSearch(o WebSearchOpts) { c.webSearch = o }
+
+// SetSkillEnv sets operator-configured skill API key env entries injected into
+// Bash subprocesses. Empty leaves every skill API key unset.
+func (c *ChatAgent) SetSkillEnv(env []string) { c.skillEnv = append([]string(nil), env...) }
 
 // SetGuard attaches a guard (with user-configured intercept rules) to this chat
 // agent. Must be called before Chat; safe to call multiple times.
@@ -199,7 +204,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 
 	var bashEnv []string
 	if !isOrchestrationChatAgent(agentKey) {
-		bashEnv = proxyEnv(c.proxyAddr, c.proxyCACert) // Bash subcommands go through the proxy + trust the CA by default
+		bashEnv = bashEnvWithSkill(c.proxyAddr, c.proxyCACert, c.skillEnv) // Bash subcommands go through the proxy + trust the CA by default
 	}
 
 	system, boundary := deferredSystem(chatSystem(agentKey, c.workDir, sessionWorkDir), def)
