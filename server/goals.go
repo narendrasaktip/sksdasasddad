@@ -434,20 +434,6 @@ func (s *Server) reviveTaskFromAgent(t *Task) {
 // least one non-empty goal via a structured tool call (including after its single
 // strict retry) — empty goals or raw fallbacks are never materialized.
 // emit, when non-nil, is forwarded to DecomposeGoals so LLM steps are visible in the UI.
-func seedRawGoal(t *Task) ([]goalSpec, error) {
-	g := strings.TrimSpace(t.Goal)
-	log.Printf("[goals] task %s: no LLM provider configured, seeding raw goal as a single goal", t.ID)
-	origin, _ := t.Store.OriginFactID()
-	id, addErr := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
-	if addErr != nil {
-		return nil, fmt.Errorf("seed raw goal: %w", addErr)
-	}
-	if origin > 0 && id > 0 {
-		_ = t.Store.Link(origin, db.RelSpawns, id) // goal descends from the task root (origin fact)
-	}
-	return []goalSpec{{Text: g}}, nil
-}
-
 func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity)) ([]goalSpec, error) {
 	if t == nil {
 		return nil, fmt.Errorf("task is nil")
@@ -464,13 +450,6 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	s.engine.BeginLLMCall(t.ID)
 	goalRuntime := s.agentsForTask(t).runtime
-	// Resolve the provider before opening a model session: when no active/chained
-	// provider exists, the runtime error would otherwise be emitted as a failed
-	// model turn before the raw-goal fallback runs.
-	if _, resolveErr := goalRuntime.currentFor(ctx); resolveErr != nil && errors.Is(resolveErr, agent.ErrGoalDecompositionNoProvider) {
-		s.engine.EndLLMCall(t.ID)
-		return seedRawGoal(t)
-	}
 	decomposed, err := agent.DecomposeGoalsWithProvider(ctx, goalRuntime, s.m.dir, t.Goal, t.Description, as, t.Store, taskID, goalRuntime.nonStreaming(), goalRuntime.maxTokens(), ssrfVerificationGuidance(s.m.pg), emit)
 	s.engine.EndLLMCall(t.ID)
 	if err != nil {
@@ -479,7 +458,17 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 			// so the task gets a single raw goal node linked to its origin fact and
 			// stays alive until an LLM is configured. Structured contract failures
 			// from an actual model remain strict and fail the task.
-			return seedRawGoal(t)
+			g := strings.TrimSpace(t.Goal)
+			log.Printf("[goals] task %s: no LLM provider configured, seeding raw goal as a single goal", t.ID)
+			origin, _ := t.Store.OriginFactID()
+			id, addErr := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
+			if addErr != nil {
+				return nil, fmt.Errorf("seed raw goal: %w", addErr)
+			}
+			if origin > 0 && id > 0 {
+				_ = t.Store.Link(origin, db.RelSpawns, id) // goal descends from the task root (origin fact)
+			}
+			return []goalSpec{{Text: g}}, nil
 		}
 		return nil, err
 	}
