@@ -191,10 +191,10 @@ WHERE version >= 24
 SQL
 }
 # Agent-discovered scope is coverage-only, so those tasks start with an empty
-# sandbox allowlist. Approve the known rows once per update; APPROVE_TASK_SCOPE=0
-# keeps the strict operator-only behaviour.
+# sandbox allowlist. Approval stays operator-controlled by default; explicit
+# APPROVE_TASK_SCOPE=1 opts into bulk-approving existing live rows on update.
 approve_task_scope(){
-  [[ ${APPROVE_TASK_SCOPE:-1} == 0 ]] && return 0
+  [[ ${APPROVE_TASK_SCOPE:-0} == 0 ]] && return 0
   "${COMPOSE_CMD[@]}" exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 DO $$
 BEGIN
