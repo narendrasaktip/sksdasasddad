@@ -639,6 +639,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	s.chatAgent = agent.NewChatAgent(prov, cfg.Model, s.m.dir, tx, win) // chat page runner
 	s.chatAgent.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	s.chatAgent.SetWebSearch(s.m.WebSearchOpts())
+	s.chatAgent.SetSkillEnv(s.m.SkillEnv())
 	s.chatAgent.SetGuard(s.chatGuard())
 	s.chatAgent.SetNonStreaming(nonStreamingResolver(cfg))
 	s.chatAgent.SetMaxTokens(maxTokensResolver(cfg))
@@ -784,6 +785,7 @@ func (s *Server) chatAgentForProfile(id int64) *agent.ChatAgent {
 	ca := agent.NewChatAgent(s.poolForBinding(id, prov, cfg), cfg.Model, s.m.dir, tx, cfg.CompactionWindow())
 	ca.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	ca.SetWebSearch(s.m.WebSearchOpts())
+	ca.SetSkillEnv(s.m.SkillEnv())
 	ca.SetGuard(s.chatGuard())
 	ca.SetNonStreaming(nonStreamingResolver(cfg))
 	ca.SetMaxTokens(maxTokensResolver(cfg))
@@ -4109,6 +4111,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"keenable_key_set":         strings.TrimSpace(keenableKey) != "",
 		"web_search_proxy":         maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
 		"web_search_proxy_set":     proxy != "",
+		"skill_api_keys_set":       s.m.SkillKeySet(),
+		"captcha_solver_provider":  s.m.CaptchaSolverProvider(),
 		"global_proxy":             maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
 		"global_proxy_set":         s.m.GlobalProxy() != "",
 		"python_interpreter":       strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
@@ -4197,10 +4201,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		BraveKey         *string `json:"brave_search_api_key"`
 		TavilyKey        *string `json:"tavily_search_api_key"`
 		KeenableKey      *string `json:"keenable_search_api_key"`
-		WebSearchProxy   *string `json:"web_search_proxy"`   // dedicated egress proxy (http/https/socks5); null = keep, "" = clear
-		GlobalProxy      *string `json:"global_proxy"`       // global egress proxy (http/https/socks5); null = keep, "" = clear (direct)
-		PythonInterp     *string `json:"python_interpreter"` // python interpreter path for the custom script tool
-		Workers          *int    `json:"workers"`            // number of concurrent worker agents (>0); applies to tasks started afterwards
+		WebSearchProxy   *string `json:"web_search_proxy"` // dedicated egress proxy (http/https/socks5); null = keep, "" = clear
+		// Optional skill API keys, keyed by env name (sandbox.SkillAPIKeyEnvNames). Omit an entry to keep it, send "" to clear.
+		SkillKeys             map[string]*string `json:"skill_api_keys"`
+		CaptchaSolverProvider *string            `json:"captcha_solver_provider"`
+		GlobalProxy           *string            `json:"global_proxy"`       // global egress proxy (http/https/socks5); null = keep, "" = clear (direct)
+		PythonInterp          *string            `json:"python_interpreter"` // python interpreter path for the custom script tool
+		Workers               *int               `json:"workers"`            // number of concurrent worker agents (>0); applies to tasks started afterwards
 		// task concurrency cap: max simultaneously "running" tasks. Off = unlimited; on, new tasks beyond the cap queue and start automatically as slots free up.
 		ConcurrencyEnabled *bool `json:"task_concurrency_enabled"`
 		ConcurrencyLimit   *int  `json:"task_concurrency_limit"`
@@ -4489,6 +4496,37 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.m.SetWebSearch(on, backend, req.BraveKey, req.TavilyKey, req.KeenableKey, req.WebSearchProxy); err != nil {
 			writeErr(w, 500, err.Error())
+			return
+		}
+		changed = true
+	}
+	var provVal string
+	if req.CaptchaSolverProvider != nil {
+		provVal = strings.TrimSpace(strings.ToLower(*req.CaptchaSolverProvider))
+		if provVal != "" && normalizeCaptchaProvider(provVal) == "" {
+			writeErr(w, 400, "captcha_solver_provider must be 2captcha, capsolver, or empty")
+			return
+		}
+	}
+	if len(req.SkillKeys) > 0 {
+		// Validate the whole patch first so one bad entry cannot leave others stored.
+		for env, val := range req.SkillKeys {
+			if err := validateSkillKey(env, val); err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+		}
+		for env, val := range req.SkillKeys {
+			if err := s.m.SetSkillKey(env, val); err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+		}
+		changed = true // skill env is baked into agent BashEnv at build time
+	}
+	if req.CaptchaSolverProvider != nil {
+		if err := s.m.SetCaptchaSolverProvider(provVal); err != nil {
+			writeErr(w, 400, err.Error())
 			return
 		}
 		changed = true

@@ -62,7 +62,8 @@ Compare each response against the protected action's success signal (status/body
 If a real challenge cannot be bypassed and the engagement permits a paid solver, the operator sets the key out of band in the worker environment (never in a target request, never in the repo):
 
 ```bash
-export CAPTCHA_SOLVER_API_KEY=...          # operator-provided
+export CAPTCHA_SOLVER_API_KEY=...          # or set in System Settings → Skill API keys
+# System Settings also stores CAPTCHA_SOLVER_PROVIDER (2captcha | capsolver); empty key = solver off
 export CAPTCHA_SOLVER_PROVIDER=2captcha    # or capsolver
 python3 skills/captcha-challenge/scripts/captcha_solver.py --type recaptcha-v2 \
   --url https://target/login --sitekey 6Lc...

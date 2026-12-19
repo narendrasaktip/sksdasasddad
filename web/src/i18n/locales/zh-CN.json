@@ -3098,5 +3098,13 @@
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
   "Planner profile": "Planner profile",
   "Default model (LLM profile chain)": "Default model (LLM profile chain)",
-  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.",
+  "Skill API keys": "技能 API 密钥",
+  "Configured (enter a new value to replace)": "已配置（输入新值以替换）",
+  "Saved {name}": "已保存 {name}",
+  "Cleared {name}": "已清除 {name}",
+  "Saved CAPTCHA solver provider": "已保存 CAPTCHA 破解服务提供商",
+  "CAPTCHA solver provider": "CAPTCHA 破解服务提供商",
+  "Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.": "仅与 CAPTCHA_SOLVER_API_KEY 一起使用；密钥为空则不启用破解服务。",
+  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.": "调用外部服务的技能的可选 API 密钥。加密存储；留空的密钥<b>不会被使用</b> — 不会注入环境变量，技能会跳过该来源。非空密钥会以显示的变量名注入 worker/planner/chat 的 Bash 环境。"
 }

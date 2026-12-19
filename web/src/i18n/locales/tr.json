@@ -3098,5 +3098,13 @@
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
   "Planner profile": "Planner profile",
   "Default model (LLM profile chain)": "Default model (LLM profile chain)",
-  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.",
+  "Skill API keys": "Skill API anahtarları",
+  "Configured (enter a new value to replace)": "Yapılandırıldı (değiştirmek için yeni bir değer girin)",
+  "Saved {name}": "{name} kaydedildi",
+  "Cleared {name}": "{name} temizlendi",
+  "Saved CAPTCHA solver provider": "CAPTCHA çözücü sağlayıcısı kaydedildi",
+  "CAPTCHA solver provider": "CAPTCHA çözücü sağlayıcısı",
+  "Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.": "Yalnızca CAPTCHA_SOLVER_API_KEY ile birlikte kullanılır; boş anahtar çözücüyü kapalı bırakır.",
+  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.": "Harici servisleri çağıran skill'ler için isteğe bağlı API anahtarları. Şifreli olarak saklanır; boş bırakılan anahtar <b>kullanılmaz</b> — ortam değişkeni enjekte edilmez ve skill bu kaynağı atlar. Dolu anahtarlar gösterilen değişken adıyla worker/planner/chat Bash ortamına enjekte edilir."
 }

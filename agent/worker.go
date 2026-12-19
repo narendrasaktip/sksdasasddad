@@ -75,6 +75,7 @@ type Worker struct {
 	wireRuntime  WireRuntime       // live recorder/proxy resolver for wire tools (overrides static)
 	wireProxy    string            // operator global egress proxy for wire tools (empty = direct)
 	webSearch    WebSearchOpts     // web_search tool backend selection (off by default)
+	skillEnv     []string          // operator-configured skill API key env (empty = none)
 	tx           *transcript.Store // raw LLM conversation persistence (nil = off)
 	window       int               // context window in tokens (for compaction)
 	windowFn     func() int        // optional dynamic task-chain minimum
@@ -224,6 +225,10 @@ func (w *Worker) compactionWindow() int {
 // that MITM proxy. Empty addr disables the hint.
 func (w *Worker) SetProxy(addr, caCert string) { w.proxyAddr, w.proxyCACert = addr, caCert }
 
+// SetSkillEnv sets operator-configured skill API key env entries injected into
+// Bash subprocesses. Empty leaves every skill API key unset.
+func (w *Worker) SetSkillEnv(env []string) { w.skillEnv = append([]string(nil), env...) }
+
 // Deprecated: shared proxy captures cannot establish the source of a task fact.
 func (w *Worker) SetFactTraffic(FactTrafficLookup) {}
 
@@ -259,6 +264,15 @@ func (w *Worker) SetWebSearch(o WebSearchOpts) { w.webSearch = o }
 // requests by the noise profile. Only Bash gets the marker; WebFetch, the http
 // custom tools and enrich keep the plain URL, since egress paces them already.
 // The global proxy (capture off) is left as configured.
+// bashEnvWithSkill combines the proxy env with operator-configured skill API keys.
+func bashEnvWithSkill(proxyAddr, caCert string, extra []string) []string {
+	env := proxyEnv(proxyAddr, caCert)
+	if len(extra) == 0 {
+		return env
+	}
+	return append(env, extra...)
+}
+
 func proxyEnv(proxyAddr, caCert string) []string {
 	if proxyAddr == "" {
 		return nil
@@ -783,7 +797,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		EnableWebSearch: false,
 		// Bash subcommands' HTTP goes through the recording proxy + trusts its CA by
 		// default (tools need no -x/-k).
-		BashEnv:    proxyEnv(w.proxyAddr, w.proxyCACert),
+		BashEnv:    bashEnvWithSkill(w.proxyAddr, w.proxyCACert, w.skillEnv),
 		WorkingDir: runDir,
 		MaxTurns:   w.turnCap(ctx), // 0 = unlimited (configurable in agent management); clamped by the intent budget
 		// Wall-clock budget, judged at turn boundaries without interrupting mid-flight;

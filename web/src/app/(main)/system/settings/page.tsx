@@ -18,9 +18,9 @@ import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSend
 import type { Settings } from "@/lib/types";
 
 import { NoiseProfileCard } from "./noise-profile-card";
-import { StealthCard } from "./stealth-card";
 import { SharedBrowserCard } from "./shared-browser-card";
 import { SSRFVerificationCard } from "./ssrf-verification-card";
+import { StealthCard } from "./stealth-card";
 
 // Renders a translated string, turning <b>…</b> and <code>…</code> spans into elements, so a sentence with emphasis stays one key.
 function rich(s: string): React.ReactNode[] {
@@ -38,6 +38,75 @@ export default function SystemSettingsPage() {
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("keenable");
+  const [skillKeySet, setSkillKeySet] = React.useState<Record<string, boolean>>({});
+  const [skillKeyInput, setSkillKeyInput] = React.useState<Record<string, string>>({});
+  const [savingSkillKey, setSavingSkillKey] = React.useState("");
+  const [captchaProvider, setCaptchaProvider] = React.useState("");
+  const [savingSkillConfig, setSavingSkillConfig] = React.useState(false);
+  // Optional API keys for skills that call external services. Empty = unset =
+  // the skill skips that source (the env var is not injected).
+  const skillApiKeys = [
+    {
+      env: "HIBP_API_KEY",
+      label: "Have I Been Pwned",
+      placeholder: "HIBP API key",
+      hint: "credential-breach · breach-account lookup",
+    },
+    {
+      env: "VIRUSTOTAL_API_KEY",
+      label: "VirusTotal",
+      placeholder: "VirusTotal API key",
+      hint: "threat-intel · file/domain/IP reports",
+    },
+    {
+      env: "ABUSEIPDB_API_KEY",
+      label: "AbuseIPDB",
+      placeholder: "AbuseIPDB API key",
+      hint: "threat-intel · IP abuse reports",
+    },
+    {
+      env: "GREYNOISE_API_KEY",
+      label: "GreyNoise",
+      placeholder: "GreyNoise API key",
+      hint: "threat-intel · scanner/noise classification",
+    },
+    {
+      env: "SHODAN_API_KEY",
+      label: "Shodan",
+      placeholder: "Shodan API key",
+      hint: "threat-intel · host exposure data",
+    },
+    {
+      env: "CENSYS_API_ID",
+      label: "Censys API ID",
+      placeholder: "Censys API ID",
+      hint: "threat-intel · Censys basic auth user",
+    },
+    {
+      env: "CENSYS_API_SECRET",
+      label: "Censys API Secret",
+      placeholder: "Censys API secret",
+      hint: "threat-intel · Censys basic auth password",
+    },
+    {
+      env: "OTX_API_KEY",
+      label: "AlienVault OTX",
+      placeholder: "OTX API key",
+      hint: "threat-intel · pulse/IOC lookup",
+    },
+    {
+      env: "ABUSECH_AUTH_KEY",
+      label: "abuse.ch Auth-Key",
+      placeholder: "abuse.ch Auth-Key",
+      hint: "threat-intel · URLhaus / MalwareBazaar",
+    },
+    {
+      env: "CAPTCHA_SOLVER_API_KEY",
+      label: "CAPTCHA solver",
+      placeholder: "2captcha/capsolver API key",
+      hint: "captcha-challenge · paid solve fallback",
+    },
+  ];
   const [braveKeySet, setBraveKeySet] = React.useState(false);
   const [braveKeyInput, setBraveKeyInput] = React.useState("");
   const [tavilyKeySet, setTavilyKeySet] = React.useState(false);
@@ -77,6 +146,8 @@ export default function SystemSettingsPage() {
     setBraveKeySet(!!s.brave_key_set);
     setTavilyKeySet(!!s.tavily_key_set);
     setKeenableKeySet(!!s.keenable_key_set);
+    setSkillKeySet(s.skill_api_keys_set ?? {});
+    setCaptchaProvider(s.captcha_solver_provider ?? "");
     setProxyInput(s.web_search_proxy ?? "");
     setGlobalProxyInput(s.global_proxy ?? "");
     setPyInterp(s.python_interpreter ?? "");
@@ -247,6 +318,51 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
       .finally(() => setSavingKeenableKey(false));
+  };
+
+  const saveSkillKey = (env: string) => {
+    const val = (skillKeyInput[env] ?? "").trim();
+    if (!val) return;
+    setSavingSkillKey(env);
+    api
+      .setSettings({ skill_api_keys: { [env]: val } })
+      .then((s) => {
+        apply(s);
+        setSkillKeyInput((prev) => ({ ...prev, [env]: "" }));
+        toast.success(t("Saved {name}", { name: env }));
+      })
+      .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
+      .finally(() => setSavingSkillKey(""));
+  };
+
+  const clearSkillKey = (env: string) => {
+    setSavingSkillKey(env);
+    api
+      .setSettings({ skill_api_keys: { [env]: "" } })
+      .then((s) => {
+        apply(s);
+        toast.success(t("Cleared {name}", { name: env }));
+      })
+      .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
+      .finally(() => setSavingSkillKey(""));
+  };
+
+  const saveCaptchaProvider = (v: string) => {
+    setSavingSkillConfig(true);
+    api
+      .setSettings({ captcha_solver_provider: v })
+      .then((s) => {
+        apply(s);
+        toast.success(t("Saved CAPTCHA solver provider"));
+      })
+      .catch((e) => {
+        toast.error(t("Save failed: {error}", { error: (e as Error).message }));
+        api
+          .settings()
+          .then(apply)
+          .catch(() => undefined);
+      })
+      .finally(() => setSavingSkillConfig(false));
   };
 
   const saveProxy = () => {
@@ -824,6 +940,82 @@ export default function SystemSettingsPage() {
                 </Button>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldAlertIcon className="size-4" />
+              {t("Skill API keys")}
+            </CardTitle>
+            <CardDescription>
+              {rich(
+                t(
+                  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.",
+                ),
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {skillApiKeys.map((k) => (
+              <div key={k.env} className="flex flex-col gap-2">
+                <Label htmlFor={`skill-key-${k.env}`} className="text-sm font-normal text-muted-foreground">
+                  {k.label} <code className="text-xs">{k.env}</code>
+                  {skillKeySet[k.env] && <span className="ml-2 text-xs text-emerald-500">{t("Configured")}</span>}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id={`skill-key-${k.env}`}
+                    type="password"
+                    autoComplete="off"
+                    placeholder={skillKeySet[k.env] ? t("Configured (enter a new value to replace)") : k.placeholder}
+                    value={skillKeyInput[k.env] ?? ""}
+                    disabled={!loaded || savingSkillKey === k.env}
+                    onChange={(e) => setSkillKeyInput((prev) => ({ ...prev, [k.env]: e.target.value }))}
+                  />
+                  <Button
+                    type="button"
+                    onClick={() => saveSkillKey(k.env)}
+                    disabled={!loaded || savingSkillKey === k.env || (skillKeyInput[k.env] ?? "").trim() === ""}
+                  >
+                    {t("Save")}
+                  </Button>
+                  {skillKeySet[k.env] && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => clearSkillKey(k.env)}
+                      disabled={!loaded || savingSkillKey === k.env}
+                    >
+                      {t("Clear")}
+                    </Button>
+                  )}
+                </div>
+                <p className="text-muted-foreground text-xs">{k.hint}</p>
+              </div>
+            ))}
+            <div className="flex flex-col gap-2 border-t pt-4">
+              <Label htmlFor="captcha-provider" className="text-sm font-normal text-muted-foreground">
+                {t("CAPTCHA solver provider")}
+              </Label>
+              <Select
+                value={captchaProvider || "2captcha"}
+                disabled={!loaded || savingSkillConfig}
+                onValueChange={saveCaptchaProvider}
+              >
+                <SelectTrigger id="captcha-provider" className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="2captcha">2captcha</SelectItem>
+                  <SelectItem value="capsolver">CapSolver</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">
+                {t("Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.")}
+              </p>
+            </div>
           </CardContent>
         </Card>
 

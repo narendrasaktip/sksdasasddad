@@ -1015,6 +1015,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 		}
 	}
 	wk.SetWebSearch(s.webSearchFor("worker"))
+	wk.SetSkillEnv(s.m.SkillEnv())
 	wk.SetConstraintInject(s.constraintInjectWorker) // operation-constraint injection into the worker (configurable, on by default)
 	pl := agent.NewPlanner(plannerRuntime, "task-router", s.m.dir, tx, plannerRuntime.CompactionWindow(), s.agentMaxTurns("planner"))
 	pl.SetFindingRecorder(s.evidenceStore())
@@ -1029,6 +1030,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetPassiveSignals(s.taskPassiveTrafficSignals)
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	pl.SetWebSearch(s.webSearchFor("planner"))
+	pl.SetSkillEnv(s.m.SkillEnv())
 	pl.SetConstraintInject(s.constraintInjectPlanner) // operation-constraint injection into the planner (configurable, on by default)
 	// Skill misses: the planner is the only agent that can turn a repeated miss
 	// into a create_skill call, so it sees the backlog each round.

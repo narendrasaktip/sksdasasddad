@@ -21,7 +21,7 @@ Use threat intelligence to prioritize and contextualize authorized testing. Inte
    - Defang/redact in notes when required; keep the raw value only in the tool call/evidence.
 2. **Check configured sources** (whichever are available):
    - `web_search` for public reports, vendor advisories, abuse notices, and indexed leaks.
-   - VirusTotal, AbuseIPDB, GreyNoise, Shodan/Censys, AlienVault OTX, URLhaus, MalwareBazaar, and CIRCL when API keys or MCP connections are configured.
+   - VirusTotal, AbuseIPDB, GreyNoise, Shodan/Censys, AlienVault OTX, URLhaus, MalwareBazaar, and CIRCL when configured. Keys set in System Settings → Skill API keys arrive as Bash env vars: `VIRUSTOTAL_API_KEY`, `ABUSEIPDB_API_KEY`, `GREYNOISE_API_KEY`, `SHODAN_API_KEY`, `CENSYS_API_ID` + `CENSYS_API_SECRET`, `OTX_API_KEY`, `ABUSECH_AUTH_KEY` (URLhaus/MalwareBazaar). MCP connections may also provide them. An empty/unset variable means that source is not used — skip it, do not guess a key.
    - NVD / CISA KEV / vendor security advisories for CVE and patch context; `crt.sh`/RDAP for certificate/domain history; GitHub Advisories and Exploit-DB for public PoC context.
    - `traffic_search`/`traffic_get` for target-observed requests and responses; `node_detail` for prior facts.
 3. **Correlate**

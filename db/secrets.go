@@ -103,7 +103,13 @@ var (
 
 // secretSettingKeys are the settings stored encrypted, AAD "settings.<key>".
 // Every other setting stays in clear.
-var secretSettingKeys = []string{"brave_search_api_key", "tavily_search_api_key", "keenable_search_api_key", "web_search_proxy", "global_proxy"}
+var secretSettingKeys = []string{
+	"brave_search_api_key", "tavily_search_api_key", "keenable_search_api_key",
+	"web_search_proxy", "global_proxy",
+	"hibp_api_key", "virustotal_api_key", "abuseipdb_api_key", "greynoise_api_key",
+	"shodan_api_key", "censys_api_id", "censys_api_secret", "otx_api_key",
+	"abusech_auth_key", "captcha_solver_api_key",
+}
 
 func secretSettingColumns() []secretColumn {
 	out := make([]secretColumn, 0, len(secretSettingKeys))

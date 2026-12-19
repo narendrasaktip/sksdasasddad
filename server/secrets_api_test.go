@@ -265,3 +265,43 @@ func TestProxySecretsAPI(t *testing.T) {
 		t.Fatalf("a placeholder on a new profile must be refused, got HTTP %d", resp.Code)
 	}
 }
+
+// Skill API keys are encrypted at rest, never returned in clear, reject unknown
+// env names, and an empty value clears the key.
+func TestSkillAPIKeysAPI(t *testing.T) {
+	s, _, request := trafficEvidenceServer(t)
+	pg := s.m.PG()
+	t.Cleanup(func() {
+		pg.Exec(`DELETE FROM settings WHERE key IN ('hibp_api_key','captcha_solver_provider')`)
+	})
+	const secret = "hibp-api-secret-0015"
+	resp := request("PUT", "/api/settings", `{"skill_api_keys":{"HIBP_API_KEY":"`+secret+`"},"captcha_solver_provider":"capsolver"}`)
+	if resp.Code != 200 || strings.Contains(resp.Body.String(), secret) {
+		t.Fatalf("PUT skill key: HTTP %d or secret returned in clear", resp.Code)
+	}
+	var raw string
+	if err := pg.QueryRow(`SELECT value FROM settings WHERE key='hibp_api_key'`).Scan(&raw); err != nil || !strings.HasPrefix(raw, "enc:v1:") {
+		t.Fatalf("skill key stored as %q (%v)", raw, err)
+	}
+	var got map[string]any
+	_ = json.Unmarshal(request("GET", "/api/settings", "").Body.Bytes(), &got)
+	if strings.Contains(request("GET", "/api/settings", "").Body.String(), secret) {
+		t.Fatal("GET /api/settings returned a skill key in clear")
+	}
+	set, _ := got["skill_api_keys_set"].(map[string]any)
+	if set["HIBP_API_KEY"] != true || got["captcha_solver_provider"] != "capsolver" {
+		t.Fatalf("skill key presence/provider not reflected: %v", got)
+	}
+	if env := s.m.SkillEnv(); len(env) == 0 || !strings.Contains(strings.Join(env, " "), "HIBP_API_KEY="+secret) {
+		t.Fatalf("SkillEnv did not include the stored key: %v", env)
+	}
+	if resp := request("PUT", "/api/settings", `{"skill_api_keys":{"ARTEX_PG_DSN":"x"}}`); resp.Code != 400 {
+		t.Fatalf("unknown skill key env accepted: HTTP %d", resp.Code)
+	}
+	if resp := request("PUT", "/api/settings", `{"skill_api_keys":{"HIBP_API_KEY":""}}`); resp.Code != 200 {
+		t.Fatalf("clear skill key: HTTP %d %s", resp.Code, resp.Body.String())
+	}
+	if len(s.m.SkillEnv()) != 1 || strings.Contains(strings.Join(s.m.SkillEnv(), " "), "HIBP_API_KEY=") {
+		t.Fatalf("cleared key still injected: %v", s.m.SkillEnv())
+	}
+}

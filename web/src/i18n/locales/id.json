@@ -3098,5 +3098,13 @@
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
   "Planner profile": "Planner profile",
   "Default model (LLM profile chain)": "Default model (LLM profile chain)",
-  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.",
+  "Skill API keys": "Kunci API skill",
+  "Configured (enter a new value to replace)": "Terkonfigurasi (masukkan nilai baru untuk mengganti)",
+  "Saved {name}": "{name} tersimpan",
+  "Cleared {name}": "{name} dihapus",
+  "Saved CAPTCHA solver provider": "Penyedia solver CAPTCHA tersimpan",
+  "CAPTCHA solver provider": "Penyedia solver CAPTCHA",
+  "Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.": "Hanya digunakan bersama CAPTCHA_SOLVER_API_KEY; kunci kosong berarti solver nonaktif.",
+  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.": "Kunci API opsional untuk skill yang memanggil layanan eksternal. Disimpan terenkripsi; kunci yang dikosongkan <b>tidak digunakan</b> — variabel env tidak disuntikkan dan skill melewati sumber itu. Kunci yang terisi disuntikkan ke env Bash worker/planner/chat dengan nama variabel yang ditampilkan."
 }

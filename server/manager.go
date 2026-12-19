@@ -26,6 +26,7 @@ import (
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/outbound"
+	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/artex/security/audit"
 	"github.com/Autumn-27/artex/security/policy"
 	"github.com/Autumn-27/artex/traffic"
@@ -359,6 +360,11 @@ type Manager struct {
 	// capture is on it becomes the MITM's upstream; when capture is off it is
 	// injected into agent bash env / WebFetch directly. See ProxyAddr.
 	globalProxy string
+	// skillKeys holds optional operator-configured API keys for skills, keyed by
+	// env name (sandbox.SkillAPIKeyEnvNames). Only non-empty entries are injected
+	// into agent Bash env. captchaProvider is the optional solver service name.
+	skillKeys       map[string]string
+	captchaProvider string
 }
 
 // Settings keys the UI toggles at runtime.
@@ -374,9 +380,10 @@ const (
 	// settingGlobalProxy is the global egress proxy for all target traffic
 	// (http/https/socks5). Empty = direct. Distinct from web_search_proxy (which
 	// only routes the search backend) and the per-profile LLM proxy.
-	settingGlobalProxy = "global_proxy"
-	settingWorkers     = "workers"
-	settingLLMRecord   = "llm_record"
+	settingGlobalProxy           = "global_proxy"
+	settingCaptchaSolverProvider = "captcha_solver_provider"
+	settingWorkers               = "workers"
+	settingLLMRecord             = "llm_record"
 	// LLM failover (round-robin). Off by default — when on, an agent on the "globally
 	// active profile" switches to the next profile automatically when the current one is
 	// unavailable (out of credit/dead key/rate limit/service error).
@@ -653,6 +660,15 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if v, ok, _ := pg.GetSetting(settingGlobalProxy); ok {
 		m.globalProxy = strings.TrimSpace(v)
 	}
+	m.skillKeys = map[string]string{}
+	for _, env := range sandbox.SkillAPIKeyEnvNames {
+		if v, ok, _ := pg.GetSetting(strings.ToLower(env)); ok && strings.TrimSpace(v) != "" {
+			m.skillKeys[env] = strings.TrimSpace(v)
+		}
+	}
+	if v, ok, _ := pg.GetSetting(settingCaptchaSolverProvider); ok {
+		m.captchaProvider = normalizeCaptchaProvider(v)
+	}
 	if m.traffic != nil {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
 			// Neither the stored value nor err (which quotes it) is logged: both
@@ -908,6 +924,121 @@ func (m *Manager) SetWebSearch(on bool, backend string, braveKey, tavilyKey, kee
 		m.webSearchProxy = p
 		m.mu.Unlock()
 	}
+	return nil
+}
+
+// isKnownSkillEnv reports whether env is one of the operator-configurable
+// skill API key names.
+func isKnownSkillEnv(env string) bool {
+	for _, n := range sandbox.SkillAPIKeyEnvNames {
+		if n == env {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeCaptchaProvider(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "2captcha", "capsolver":
+		return strings.ToLower(strings.TrimSpace(v))
+	}
+	return ""
+}
+
+// SkillKeySet reports which skill API keys are configured (values never leave
+// the server). Keys are env names from sandbox.SkillAPIKeyEnvNames.
+func (m *Manager) SkillKeySet() map[string]bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]bool, len(sandbox.SkillAPIKeyEnvNames))
+	for _, env := range sandbox.SkillAPIKeyEnvNames {
+		out[env] = m.skillKeys[env] != ""
+	}
+	return out
+}
+
+// SkillEnv returns the "NAME=value" entries injected into agent Bash env. Empty
+// keys are omitted so a skill sees the variable unset when no key is configured.
+func (m *Manager) SkillEnv() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []string
+	for _, env := range sandbox.SkillAPIKeyEnvNames {
+		if v := m.skillKeys[env]; v != "" {
+			out = append(out, env+"="+v)
+		}
+	}
+	if m.captchaProvider != "" {
+		out = append(out, "CAPTCHA_SOLVER_PROVIDER="+m.captchaProvider)
+	}
+	return out
+}
+
+// SetSkillKey persists and applies one skill API key. nil leaves it untouched,
+// "" clears it. Unknown env names and malformed values are rejected at the boundary.
+func (m *Manager) SetSkillKey(env string, val *string) error {
+	if err := validateSkillKey(env, val); err != nil {
+		return err
+	}
+	if val == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*val)
+	if err := m.pg.SetSetting(strings.ToLower(env), v); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if m.skillKeys == nil {
+		m.skillKeys = map[string]string{}
+	}
+	if v == "" {
+		delete(m.skillKeys, env)
+	} else {
+		m.skillKeys[env] = v
+	}
+	m.mu.Unlock()
+	return nil
+}
+
+// validateSkillKey checks a skill key patch before any setting is written.
+func validateSkillKey(env string, val *string) error {
+	if !isKnownSkillEnv(env) {
+		return fmt.Errorf("unknown skill api key %q", env)
+	}
+	if val == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*val)
+	if len(v) > sandbox.MaxEnvValueBytes {
+		return fmt.Errorf("skill api key %s is too long", env)
+	}
+	if strings.ContainsAny(v, "\x00\r\n") {
+		return fmt.Errorf("skill api key %s contains control characters", env)
+	}
+	return nil
+}
+
+// CaptchaSolverProvider returns the configured CAPTCHA solver service name
+// ("", "2captcha", or "capsolver").
+func (m *Manager) CaptchaSolverProvider() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.captchaProvider
+}
+
+// SetCaptchaSolverProvider persists the optional solver service choice.
+func (m *Manager) SetCaptchaSolverProvider(v string) error {
+	v = strings.TrimSpace(strings.ToLower(v))
+	if v != "" && normalizeCaptchaProvider(v) == "" {
+		return fmt.Errorf("captcha_solver_provider must be 2captcha, capsolver, or empty")
+	}
+	if err := m.pg.SetSetting(settingCaptchaSolverProvider, v); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.captchaProvider = v
+	m.mu.Unlock()
 	return nil
 }
 

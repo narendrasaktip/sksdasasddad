@@ -1111,6 +1111,11 @@ export interface Settings {
   brave_search_api_key?: string;
   tavily_search_api_key?: string;
   keenable_search_api_key?: string;
+  // Optional skill API keys, keyed by env name (e.g. HIBP_API_KEY). Presence flags only;
+  // values are write-only and never returned. Omit an entry to keep it, send "" to clear.
+  skill_api_keys_set?: Record<string, boolean>;
+  skill_api_keys?: Record<string, string>;
+  captcha_solver_provider?: string; // "" | "2captcha" | "capsolver"
   // Dedicated egress proxy (http/https/socks5) for reaching search endpoints; unrelated to the MITM proxy that records traffic. Empty = direct.
   web_search_proxy?: string;
   // Global egress proxy (http/https/socks5, may carry user:pass) that all target traffic goes

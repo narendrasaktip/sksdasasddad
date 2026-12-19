@@ -3098,5 +3098,13 @@
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
   "Planner profile": "Planner profile",
   "Default model (LLM profile chain)": "Default model (LLM profile chain)",
-  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.",
+  "Skill API keys": "Clés API des skills",
+  "Configured (enter a new value to replace)": "Configurée (saisissez une nouvelle valeur pour remplacer)",
+  "Saved {name}": "{name} enregistrée",
+  "Cleared {name}": "{name} effacée",
+  "Saved CAPTCHA solver provider": "Fournisseur de solveur CAPTCHA enregistré",
+  "CAPTCHA solver provider": "Fournisseur de solveur CAPTCHA",
+  "Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.": "Utilisé uniquement avec CAPTCHA_SOLVER_API_KEY ; une clé vide laisse le solveur désactivé.",
+  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.": "Clés API facultatives pour les skills qui appellent des services externes. Stockées chiffrées ; une clé laissée vide <b>n'est pas utilisée</b> — la variable d'environnement n'est pas injectée et la skill ignore cette source. Les clés non vides sont injectées dans l'environnement Bash de worker/planner/chat sous le nom de variable indiqué."
 }

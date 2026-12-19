@@ -3098,5 +3098,13 @@
   "Only fire when the tool input contains one of these (comma-separated, empty = every call)": "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
   "Planner profile": "Planner profile",
   "Default model (LLM profile chain)": "Default model (LLM profile chain)",
-  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active."
+  "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.": "Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click \"Save config\" to apply). Priority: Agent binding > task/session override > global active.",
+  "Skill API keys": "Khóa API của skill",
+  "Configured (enter a new value to replace)": "Đã cấu hình (nhập giá trị mới để thay thế)",
+  "Saved {name}": "Đã lưu {name}",
+  "Cleared {name}": "Đã xóa {name}",
+  "Saved CAPTCHA solver provider": "Đã lưu nhà cung cấp trình giải CAPTCHA",
+  "CAPTCHA solver provider": "Nhà cung cấp trình giải CAPTCHA",
+  "Used only together with CAPTCHA_SOLVER_API_KEY; empty key leaves the solver off.": "Chỉ dùng cùng với CAPTCHA_SOLVER_API_KEY; khóa trống sẽ tắt trình giải.",
+  "Optional API keys for skills that call external services. Stored encrypted; a key left empty is <b>not used</b> — the env var is not injected and the skill skips that source. Non-empty keys are injected into the worker/planner/chat Bash env under the variable name shown.": "Khóa API tùy chọn cho các skill gọi dịch vụ bên ngoài. Được lưu mã hóa; khóa để trống <b>không được dùng</b> — biến môi trường không được tiêm và skill bỏ qua nguồn đó. Khóa có giá trị được tiêm vào môi trường Bash của worker/planner/chat với tên biến hiển thị."
 }

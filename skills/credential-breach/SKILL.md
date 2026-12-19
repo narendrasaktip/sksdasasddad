@@ -20,7 +20,7 @@ Passive-first workflow for authorized targets. A breach hit is **third-party int
 1. Identify target identifiers from the task: root domains, subdomains, email patterns, usernames, API keys/hashes already observed in scope.
 2. Check availability:
    - `web_search` for public indexed leaks, paste sites, GitHub/GitLab/Bitbucket dorks, forum posts, and breach notices.
-   - `haveibeenpwned.com` (HIBP) breach-account API if `HIBP_API_KEY` is configured; use web lookup only if policy allows.
+   - `haveibeenpwned.com` (HIBP) breach-account API if `HIBP_API_KEY` is set in System Settings → Skill API keys (injected into Bash env); if the variable is empty/unset, skip HIBP and use public lookup only.
    - LeakCheck / DeHashed / IntelX / BreachDirectory / Constella / SpyCloud when the operator configured credentials/MCP.
    - GitHub/GitLab code search for `domain`, `api_key`, `password`, `.env`, `BEGIN PRIVATE KEY` in scoped repos.
    - `crt.sh` / RDAP / WHOIS for domain history and ownership correlation (third-party intel).

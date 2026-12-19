@@ -458,7 +458,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
                 {taskAssetTypeLabel(asset.type)} · {taskAssetSourceLabel(asset.source)}
                 {asset.inherited ? ` · ${t("from source task #{id}", { id: asset.source_task_id ?? "" })}` : ""}
               </div>
-              <div className="mt-0.5 [overflow-wrap:anywhere] text-xs">{asset.source_summary}</div>
+              <div className="mt-0.5 wrap-anywhere text-xs">{asset.source_summary}</div>
             </div>
           ))}
         </div>
@@ -1733,25 +1733,29 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                             </span>
                           )}
                         </div>
-                        						<div className="space-y-1.5 p-2">
-                        						  {llmResolutions?.planner && (
-                        						    <div className="flex items-center gap-1.5 rounded bg-muted/40 px-2 py-1">
-                        						      <span className="text-[10px] font-medium text-muted-foreground">{t("Planner profile")}</span>
-                        						      <span
-                        						        className={cn(
-                        						          "size-1.5 shrink-0 rounded-full",
-                        						          llmResolutions.planner.available ? "bg-emerald-500" : "bg-destructive",
-                        						        )}
-                        						      />
-                        						      <span
-                        						        className="truncate"
-                        						        title={[llmResolutions.planner.name, llmResolutions.planner.model].filter(Boolean).join(" · ")}
-                        						      >
-                        						        {llmResolutions.planner.name || t("unknown")}
-                        						      </span>
-                        						    </div>
-                        						  )}
-                        						  <div className="grid gap-0.5">
+                        <div className="space-y-1.5 p-2">
+                          {llmResolutions?.planner && (
+                            <div className="flex items-center gap-1.5 rounded bg-muted/40 px-2 py-1">
+                              <span className="text-[10px] font-medium text-muted-foreground">
+                                {t("Planner profile")}
+                              </span>
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  llmResolutions.planner.available ? "bg-emerald-500" : "bg-destructive",
+                                )}
+                              />
+                              <span
+                                className="truncate"
+                                title={[llmResolutions.planner.name, llmResolutions.planner.model]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              >
+                                {llmResolutions.planner.name || t("unknown")}
+                              </span>
+                            </div>
+                          )}
+                          <div className="grid gap-0.5">
                             {rotation.proof.profiles.length === 0 ? (
                               <p className="text-muted-foreground">{t("No worker calls recorded yet.")}</p>
                             ) : (
@@ -1972,7 +1976,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                       </span>
                     </Badge>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom" className="max-w-xs [overflow-wrap:anywhere]">
+                  <TooltipContent side="bottom" className="max-w-xs wrap-anywhere">
                     {activeResolution.available
                       ? [resolutionLabel(activeResolution), activeResolution.model].filter(Boolean).join(" / ")
                       : activeResolution.reason || t("No available LLM config")}
@@ -2051,7 +2055,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                       )}
                     </span>
                     {dm.deleteReason && (
-                      <p className="mt-1 break-words text-foreground">
+                      <p className="mt-1 wrap-break-word text-foreground">
                         <span className="text-muted-foreground">{t("Deletion reason:")} </span>
                         {dm.deleteReason}
                       </p>
@@ -2130,7 +2134,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                         title={a.path}
                       >
                         <PaperclipIcon className="size-3 shrink-0 text-primary" />
-                        <span className="max-w-[160px] truncate">{a.name}</span>
+                        <span className="max-w-40 truncate">{a.name}</span>
                         <span className="text-muted-foreground">{formatBytes(a.size)}</span>
                         <button
                           type="button"
@@ -2330,7 +2334,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
               <AlertDialogTitle>{t("Delete Worker #{id}?", { id: cancelIntent?.intent_id ?? "" })}</AlertDialogTitle>
-              <AlertDialogDescription className="break-words whitespace-normal">
+              <AlertDialogDescription className="wrap-break-word whitespace-normal">
                 {deleteMode === "hard"
                   ? boldMarkup(
                       t(
@@ -2403,7 +2407,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
               <AlertDialogTitle>{t("Start a new session?")}</AlertDialogTitle>
-              <AlertDialogDescription className="break-words whitespace-normal">
+              <AlertDialogDescription className="wrap-break-word whitespace-normal">
                 {t(
                   "The current session will be archived (you can switch back anytime) and the main agent continues with a clean context. The task's graph, assets, and goals are unaffected.",
                 )}

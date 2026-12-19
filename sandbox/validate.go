@@ -21,12 +21,41 @@ func ValidateTaskID(id string) error {
 	return nil
 }
 
+// SkillAPIKeyEnvNames are the operator-configured skill API keys injected from
+// System Settings into worker/planner/chat Bash env. They are the only *_KEY /
+// *_SECRET names accepted through the panel; everything else keeps the
+// CONTRACT.md §3 rule.
+var SkillAPIKeyEnvNames = []string{
+	"HIBP_API_KEY",
+	"VIRUSTOTAL_API_KEY",
+	"ABUSEIPDB_API_KEY",
+	"GREYNOISE_API_KEY",
+	"SHODAN_API_KEY",
+	"CENSYS_API_ID",
+	"CENSYS_API_SECRET",
+	"OTX_API_KEY",
+	"ABUSECH_AUTH_KEY",
+	"CAPTCHA_SOLVER_API_KEY",
+}
+
+var skillAPIKeyEnvSet = func() map[string]bool {
+	out := make(map[string]bool, len(SkillAPIKeyEnvNames))
+	for _, n := range SkillAPIKeyEnvNames {
+		out[n] = true
+	}
+	return out
+}()
+
 // IsForbiddenEnvName reports whether name matches any forbidden secret/cloud/DB pattern
 // pinned in CONTRACT.md §3: ARTEX_*, *_KEY, *_TOKEN, *_PASSWORD, *_SECRET, PG*, AWS_*, GCP_*, AZURE_*.
+// The skill API key names above are the code-owned exception.
 func IsForbiddenEnvName(name string) bool {
 	u := strings.ToUpper(strings.TrimSpace(name))
 	if u == "" {
 		return true
+	}
+	if skillAPIKeyEnvSet[u] {
+		return false
 	}
 	for _, prefix := range []string{"ARTEX_", "PG", "AWS_", "GCP_", "AZURE_"} {
 		if strings.HasPrefix(u, prefix) {

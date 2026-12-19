@@ -41,6 +41,14 @@ func TestValidateEnvRejectsForbiddenPatternsAndOversizedValues(t *testing.T) {
 	if err := ValidateEnv(map[string]string{"FOO": "bar", "HTTP_USER_AGENT": "ok"}); err != nil {
 		t.Fatalf("valid env rejected: %v", err)
 	}
+	for _, name := range SkillAPIKeyEnvNames {
+		if err := ValidateEnv(map[string]string{name: "val"}); err != nil {
+			t.Errorf("skill key env %q rejected: %v", name, err)
+		}
+	}
+	if err := ValidateEnv(map[string]string{"OTHER_API_KEY": "val"}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("non-allowlisted API key env accepted: %v", err)
+	}
 }
 
 type fakeBackend struct {

@@ -43,6 +43,7 @@ type Planner struct {
 	proxyAddr         string                                 // recording proxy for WebFetch (empty = direct)
 	proxyCACert       string                                 // recording proxy's CA cert path (HTTPS verify)
 	webSearch         WebSearchOpts                          // web_search tool backend selection (off by default)
+	skillEnv          []string                               // operator-configured skill API key env (empty = none)
 	workDir           string                                 // shared work dir (surfaced in prompt as artifact-output target)
 	injectConstraints func() bool                            // resolver: inject task operation constraints into system prompt? (nil = yes)
 	nonStreamingFn    func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
@@ -121,6 +122,10 @@ func (p *Planner) SetFactTraffic(FactTrafficLookup) {}
 
 // SetWebSearch selects the web_search backend for the planner (off by default).
 func (p *Planner) SetWebSearch(o WebSearchOpts) { p.webSearch = o }
+
+// SetSkillEnv sets operator-configured skill API key env entries injected into
+// Bash subprocesses. Empty leaves every skill API key unset.
+func (p *Planner) SetSkillEnv(env []string) { p.skillEnv = append([]string(nil), env...) }
 
 // SetConstraintInject wires a resolver deciding whether this task's operation
 // constraints get injected into the planner system prompt. Read per round so the
@@ -787,8 +792,8 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		// Web search is built in withWebSearch (added to Tools above) so its calls
 		// can be retried; agentcore must not add a second, unwrapped one.
 		EnableWebSearch: false,
-		BashEnv:         proxyEnv(p.proxyAddr, p.proxyCACert), // Bash subcommands go through the proxy + trust its CA by default
-		WorkingDir:      taskDir,                              // the main run directory <workDir>/tasks/<taskID>/main
+		BashEnv:         bashEnvWithSkill(p.proxyAddr, p.proxyCACert, p.skillEnv), // Bash subcommands go through the proxy + trust its CA by default
+		WorkingDir:      taskDir,                                                  // the main run directory <workDir>/tasks/<taskID>/main
 		ToolOutputDir:   TaskToolOutputDir(p.workDir, taskID, taskDir),
 		MaxTurns:        p.turnCap(ctx), // 0 = unlimited; clamped by task turn budget and forced wrap-up cap
 		MaxDuration:     maxDur,         // 0=unlimited; with a deadline = time remaining until it
