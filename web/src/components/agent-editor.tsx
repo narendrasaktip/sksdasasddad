@@ -53,7 +53,15 @@ const TRAFFIC_TOOL_KEYS = new Set(["traffic_search", "traffic_get"]);
 // AgentEditor is the tabbed editor for one agent, used inside the agents-page
 // drawer (and reused full-page for deep links). Tabs: Config & Prompt / MCP / Skill /
 // Tools. Config + prompt save as before; visibility + tool bindings toggle live.
-export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?: () => void }) {
+export function AgentEditor({
+  agentKey,
+  onSaved,
+  portalContainer,
+}: {
+  agentKey: string;
+  onSaved?: () => void;
+  portalContainer?: React.RefObject<HTMLElement | null>;
+}) {
   const [detail, setDetail] = React.useState<AgentDetail | null>(null);
   const [versions, setVersions] = React.useState<PromptVersion[]>([]);
   const [variables, setVariables] = React.useState<PromptVar[]>([]);
@@ -121,14 +129,14 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         setSkillVisible(d.visibility?.skill ?? []);
         setMaxTurns(String(d.agent?.max_turns ?? 0));
         setRunSecs(String(d.agent?.run_seconds ?? 600));
-        	setLlmProfileIds(
-        	  (d.agent?.llm_profile_ids?.length
-        	    ? d.agent.llm_profile_ids
-        	    : d.agent?.llm_profile_id != null
-        	      ? [d.agent.llm_profile_id]
-        	      : []
-        	  ).map(String),
-        	);
+        setLlmProfileIds(
+          (d.agent?.llm_profile_ids?.length
+            ? d.agent.llm_profile_ids
+            : d.agent?.llm_profile_id != null
+              ? [d.agent.llm_profile_id]
+              : []
+          ).map(String),
+        );
         setLlmProfiles(d.llm_profiles ?? []);
         setWebSearch(!!d.agent?.web_search);
         setInteractiveShell(!!d.agent?.interactive_shell);
@@ -221,9 +229,9 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   async function saveConfig() {
     try {
       // Only submit the fields this agent actually displays, to avoid overwriting hidden items (such as max_turns for goals) with defaults.
-    	  const patch: Parameters<typeof api.saveAgentConfig>[1] = {
-    	    llm_profile_ids: llmProfileIds.map(Number),
-    	  };
+      const patch: Parameters<typeof api.saveAgentConfig>[1] = {
+        llm_profile_ids: llmProfileIds.map(Number),
+      };
       if (showConfig) {
         patch.max_turns = Math.max(0, Math.floor(Number(maxTurns) || 0));
         patch.run_seconds = Math.max(0, Math.floor(Number(runSecs) || 0));
@@ -333,27 +341,28 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
             <div className="grid gap-3 rounded-md border p-3">
               {showLLM && (
                 <div className="grid gap-1.5">
-                  					<Label htmlFor="llm-profile" className="text-xs">
-                  					  {t("Default model (LLM profile chain)")}
-                  					</Label>
-                  					<div className="flex flex-col gap-2">
-                  					  <TaskLLMProfileChain
-                  					    profiles={llmProfiles.map((p) => ({
-                  					      id: String(p.id),
-                  					      name: p.name,
-                  					      model: p.model,
-                  					      is_default: p.is_default,
-                  					    }))}
-                  					    value={llmProfileIds}
-                  					    onValueChange={setLlmProfileIds}
-                  					    inputId="llm-profile"
-                  					  />
-                  					  <span className="text-muted-foreground max-w-xl text-xs">
-                  					    {t(
-                  					      'Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click "Save config" to apply). Priority: Agent binding > task/session override > global active.',
-                  					    )}
-                  					  </span>
-                  					</div>
+                  <Label htmlFor="llm-profile" className="text-xs">
+                    {t("Default model (LLM profile chain)")}
+                  </Label>
+                  <div className="flex flex-col gap-2">
+                    <TaskLLMProfileChain
+                      profiles={llmProfiles.map((p) => ({
+                        id: String(p.id),
+                        name: p.name,
+                        model: p.model,
+                        is_default: p.is_default,
+                      }))}
+                      value={llmProfileIds}
+                      onValueChange={setLlmProfileIds}
+                      inputId="llm-profile"
+                      portalContainer={portalContainer}
+                    />
+                    <span className="text-muted-foreground max-w-xl text-xs">
+                      {t(
+                        'Order the LLM profiles for this Agent: the first is used and the rest are tried as fallbacks after quota exhaustion or provider failures (click "Save config" to apply). Priority: Agent binding > task/session override > global active.',
+                      )}
+                    </span>
+                  </div>
                 </div>
               )}
               <div className="flex flex-wrap items-end gap-3">
@@ -1385,7 +1394,9 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
               <Input
                 className="text-xs"
                 value={toolInputMatch}
-                placeholder={t("Only fire when the tool input contains one of these (comma-separated, empty = every call)")}
+                placeholder={t(
+                  "Only fire when the tool input contains one of these (comma-separated, empty = every call)",
+                )}
                 onChange={(e) => setToolInputMatch(e.target.value)}
               />
               <Textarea

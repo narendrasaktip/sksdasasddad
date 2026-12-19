@@ -204,6 +204,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
 export default function AgentsPage() {
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [editKey, setEditKey] = React.useState<string | null>(null);
+  const sheetContentRef = React.useRef<HTMLDivElement>(null);
 
   const reload = React.useCallback(() => {
     api
@@ -254,6 +255,7 @@ export default function AgentsPage() {
 
       <Sheet open={!!editing} onOpenChange={(o) => !o && setEditKey(null)}>
         <SheetContent
+          ref={sheetContentRef}
           side="right"
           className="flex flex-col gap-0 p-0 data-[side=right]:w-[45vw] data-[side=right]:sm:max-w-[45vw]"
         >
@@ -273,7 +275,7 @@ export default function AgentsPage() {
                   {editing.description || t("Prompt, config, visible resources and tool bindings")}
                 </SheetDescription>
               </SheetHeader>
-              <AgentEditor agentKey={editing.key} onSaved={reload} />
+              <AgentEditor agentKey={editing.key} onSaved={reload} portalContainer={sheetContentRef} />
             </>
           )}
         </SheetContent>
