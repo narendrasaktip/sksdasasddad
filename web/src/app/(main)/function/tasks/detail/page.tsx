@@ -498,7 +498,11 @@ function TaskDetailInner() {
     !terminal && task.planning && ["stalled", "retrying", "needs_attention"].includes(task.planning.state)
       ? task.planning
       : null;
-  const engineMode = paused ? "paused" : (task.engine_mode ?? "idle");
+  // The header badge shows the task's lifecycle status (same as the task list).
+  // engine_mode is intentionally separate (Overview → Heartbeat): a running task
+  // with no LLM call in flight reports engine_mode="idle", which must not read
+  // as the task being idle.
+  const headerStatus = paused ? "paused" : task.status;
   let controlVariant: "default" | "secondary" | "outline" = "outline";
   let controlIcon = <PauseIcon data-icon="inline-start" />;
   let controlLabel = t("Pause");
@@ -542,7 +546,7 @@ function TaskDetailInner() {
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
           <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
           <TaskWorkersControl task={task} onUpdated={load} />
-          <StatusBadge domain={terminal ? "task" : "engine"} value={terminal ? task.status : engineMode} dot />
+          <StatusBadge domain="task" value={headerStatus} dot />
           {planning && (
             <>
               <Tooltip>
