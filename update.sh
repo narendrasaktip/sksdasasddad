@@ -258,8 +258,8 @@ update_docker(){
     || die "the worker image failed its post-build healthcheck"
   repair_forked_migrations
   info "Recreating artex and artex-runner (schema migrates automatically on restart)…"
-  "${COMPOSE_CMD[@]}" up -d artex
-  for _ in {1..30}; do
+	  "${COMPOSE_CMD[@]}" up -d artex artex-runner
+	  for _ in {1..30}; do
     curl --fail --silent http://127.0.0.1:8787/api/health >/dev/null 2>&1 && break
     sleep 2
   done
