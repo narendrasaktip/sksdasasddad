@@ -85,7 +85,10 @@ You answer fixed questions about ONE tool call in an authorized penetration test
 	b.WriteString(closedContextBoundary)
 	b.WriteString("\n\n# Questions\nAnswer each question about the direct effect of the current call only.\n")
 	for _, q := range closedQuestions {
-		b.WriteString(q.ID + ": " + q.Text + "\n")
+		b.WriteString(q.ID)
+		b.WriteString(": ")
+		b.WriteString(q.Text)
+		b.WriteString("\n")
 	}
 	b.WriteString(`
 # Answers

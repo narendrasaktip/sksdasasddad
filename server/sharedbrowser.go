@@ -489,6 +489,9 @@ func drainBrowserLog(r interface{ Read([]byte) (int, error) }) {
 			n++
 		}
 	}
+	if err := sc.Err(); err != nil {
+		log.Printf("[browser] browser log scanner: %v", err)
+	}
 }
 
 // waitDevToolsPort waits for Chromium to write DevToolsActivePort: the port on the

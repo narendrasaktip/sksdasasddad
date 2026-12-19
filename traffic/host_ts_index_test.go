@@ -22,6 +22,9 @@ func queryPlan(t testing.TB, tr *Traffic, q string, args ...any) string {
 		}
 		plan = append(plan, detail)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("scan plan: %v", err)
+	}
 	return strings.Join(plan, "\n")
 }
 

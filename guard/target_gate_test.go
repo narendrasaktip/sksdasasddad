@@ -409,6 +409,9 @@ FROM intercept_pending WHERE task_id=$1 ORDER BY id`, g.task)
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		g.t.Fatal(err)
+	}
 	return out
 }
 

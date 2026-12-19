@@ -75,6 +75,9 @@ func streamExchanges(t *testing.T, tr *Traffic, contentLike string) []streamExch
 		}
 		out = append(out, e)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

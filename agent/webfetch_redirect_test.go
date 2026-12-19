@@ -89,6 +89,9 @@ func openRedirectRequests(t *testing.T, d *db.DB, taskID string) []string {
 		}
 		keys = append(keys, k)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return keys
 }
 

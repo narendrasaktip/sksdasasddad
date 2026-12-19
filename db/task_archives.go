@@ -739,6 +739,10 @@ AND NOT EXISTS (
 		}
 		exclusiveIDs = append(exclusiveIDs, id)
 	}
+	if err := rowsID.Err(); err != nil {
+		rowsID.Close()
+		return nil, nil, nil, nil, err
+	}
 	if err := rowsID.Close(); err != nil {
 		return nil, nil, nil, nil, err
 	}

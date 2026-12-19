@@ -238,6 +238,10 @@ func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, err
 					counts[id] = n
 				}
 			}
+			if err := cr.Err(); err != nil {
+				cr.Close()
+				return nil, err
+			}
 			cr.Close()
 			for _, doc := range out {
 				doc.Chunks = counts[doc.ID]

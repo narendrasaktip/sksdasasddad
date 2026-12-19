@@ -60,6 +60,9 @@ test -s /usr/share/wordlists/rockyou.txt || { echo "worker image is missing rock
 jadx --version >/dev/null
 java -jar /opt/ysoserial/ysoserial-all.jar 2>&1 | grep -q ysoserial
 test -f /app/skills/api-recon/wordlists/api.txt || { echo "worker image is missing the api-recon wordlist" >&2; exit 1; }
+for f in /opt/wordlists/common.txt /opt/wordlists/api.txt /opt/wordlists/subdomains.txt /opt/wordlists/params.txt; do
+  test -s "$f" || { echo "worker image is missing bundled wordlist $f" >&2; exit 1; }
+done
 
 # The writable prefixes (/workspace/.tools/bin, /workspace/.pylibs) are not
 # checked: /workspace is the per-task rw bind mount, absent in a bare

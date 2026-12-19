@@ -17,11 +17,11 @@ import time
 
 try:
     from curl_cffi import requests as creq
-except Exception:
+except ImportError:
     creq = None
 try:
     import requests as rq
-except Exception:
+except ImportError:
     rq = None
 
 LIMIT_HEADERS = (
@@ -35,7 +35,7 @@ def log(msg):
 
 
 def rand_ipv4():
-    return "%d.%d.%d.%d" % (random.randint(1, 223), random.randint(0, 255), random.randint(0, 255), random.randint(1, 254))
+    return f"{random.randint(1, 223)}.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
 
 
 def main():
@@ -66,8 +66,8 @@ def main():
                 jar = {c["name"]: c["value"] for c in data["cookies"] if "name" in c}
             elif isinstance(data, dict):
                 jar = dict(data)
-        except Exception:
-            pass
+        except (OSError, ValueError) as e:
+            log(f"cookie jar unreadable ({e})")
 
     results = []
     blocked_first = None
@@ -76,7 +76,7 @@ def main():
     for i in range(1, args.n + 1):
         h = dict(headers)
         if jar:
-            h["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in jar.items())
+            h["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
         if args.xff == "random":
             h["X-Forwarded-For"] = rand_ipv4()
         t0 = time.time()
@@ -99,18 +99,18 @@ def main():
             status = resp.status_code
             try:
                 text = resp.text or ""
-            except Exception:
+            except (AttributeError, UnicodeDecodeError, ValueError):
                 text = ""
             if not limit_headers:
                 for k, v in resp.headers.items():
                     if k.lower() in LIMIT_HEADERS:
                         limit_headers[k.lower()] = v
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - network clients raise provider-specific errors
             text = str(e)
         dt = time.time() - t0
         blocked = status in (429, 503, 403) or any(m in text.lower() for m in ("rate limit", "too many requests", "slow down"))
         results.append({"i": i, "status": status, "ms": round(dt * 1000), "blocked": blocked})
-        log("i=%d status=%d ms=%d blocked=%v" % (i, status, int(dt * 1000), blocked))
+        log(f"i={i} status={status} ms={int(dt * 1000)} blocked={blocked}")
         if blocked and blocked_first is None:
             blocked_first = {"i": i, "after_seconds": round(time.time() - start, 2), "status": status}
             # One more probe after the block to observe recovery only if a small number of requests remains.
@@ -132,12 +132,14 @@ def main():
         "notes": [],
     }
     if blocked_first:
-        summary["notes"].append("block observed at request %d (status %d); use --delay >= %.2fs or rotate identity" % (
-            blocked_first["i"], blocked_first["status"], (args.delay * blocked_first["i"])))
+        summary["notes"].append(
+            f"block observed at request {blocked_first['i']} (status {blocked_first['status']}); "
+            f"use --delay >= {args.delay * blocked_first['i']:.2f}s or rotate identity"
+        )
         if "retry-after" in limit_headers:
-            summary["notes"].append("Retry-After=%s (wait that long before retrying)" % limit_headers["retry-after"])
+            summary["notes"].append(f"Retry-After={limit_headers['retry-after']} (wait that long before retrying)")
     else:
-        summary["notes"].append("no block within %d requests at delay %.2fs (window may be larger)" % (len(results), args.delay))
+        summary["notes"].append(f"no block within {len(results)} requests at delay {args.delay:.2f}s (window may be larger)")
     print(json.dumps(summary, indent=1))
     return 0
 

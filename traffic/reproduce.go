@@ -55,6 +55,9 @@ func (t *Traffic) queryIDs(where string, args []any) []string {
 			ids = append(ids, id)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil
+	}
 	return ids
 }
 

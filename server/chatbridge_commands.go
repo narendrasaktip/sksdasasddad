@@ -103,7 +103,8 @@ func (s *Server) bridgeTasks(ctx context.Context, req chatbridge.Request) string
 	for _, t := range list[:min(len(list), chatBridgeListLimit)] {
 		fmt.Fprintf(&b, "\n#%s %s · %s", t.ID, s.resolvedTaskStatus(t), s.bridgeTaskTitle(t, share))
 		if f := bridgeSeverityLine(metrics[t.ExpID].Findings, true); f != "" {
-			b.WriteString(" · " + f)
+			b.WriteString(" · ")
+			b.WriteString(f)
 		}
 		if t.ID == selected {
 			b.WriteString(" (selected)")
@@ -148,7 +149,8 @@ func (s *Server) bridgeTaskSummary(ctx context.Context, req chatbridge.Request, 
 		fmt.Fprintf(&b, "\nFindings: %s", bridgeSeverityLine(m.Findings, false))
 	}
 	if link := s.bridgeTaskLink(t.ID); link != "" {
-		b.WriteString("\n" + link)
+		b.WriteString("\n")
+		b.WriteString(link)
 	}
 	return b.String()
 }
@@ -197,7 +199,8 @@ func (s *Server) bridgeFindings(ctx context.Context, req chatbridge.Request) str
 	var b strings.Builder
 	fmt.Fprintf(&b, "Findings of task #%s", t.ID)
 	if m, err := s.m.PG().TaskListMetrics(t.ExpID); err == nil {
-		b.WriteString(": " + bridgeSeverityLine(m.Findings, false))
+		b.WriteString(": ")
+		b.WriteString(bridgeSeverityLine(m.Findings, false))
 	}
 	if len(list) == 0 {
 		b.WriteString("\nNo findings yet.")
@@ -210,11 +213,13 @@ func (s *Server) bridgeFindings(ctx context.Context, req chatbridge.Request) str
 		// Agents write finding titles: filter them like any text they write.
 		fmt.Fprintf(&b, "\n[%s] %s · %s", strings.ToLower(f.Severity), chatbridge.SafeText(oneLine(title), secrets, chatBridgeTitleRunes), strings.ReplaceAll(f.Status, "_", " "))
 		if link := s.bridgeFindingLink(f.ID); link != "" {
-			b.WriteString("\n" + link)
+			b.WriteString("\n")
+			b.WriteString(link)
 		}
 	}
 	if link := s.bridgeTaskLink(t.ID); link != "" && len(list) == 0 {
-		b.WriteString("\n" + link)
+		b.WriteString("\n")
+		b.WriteString(link)
 	}
 	return b.String()
 }
@@ -266,7 +271,8 @@ func (s *Server) bridgeRelayAnswer(req chatbridge.Request, taskID, answer string
 		fmt.Fprintf(&b, "Task #%s, main agent:\n\n%s", taskID, chatbridge.SafeText(answer, s.bridgeTaskSecrets(taskID), chatBridgeAnswerRunes))
 	}
 	if link := s.bridgeTaskLink(taskID); link != "" {
-		b.WriteString("\n\nFull conversation: " + link)
+		b.WriteString("\n\nFull conversation: ")
+		b.WriteString(link)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 	defer cancel()

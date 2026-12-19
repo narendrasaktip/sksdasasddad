@@ -201,6 +201,9 @@ func (t *Traffic) LatestProbeResponse(host, path string, sinceTS int64) (status 
 			break
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return 0, 0, "", false, err
+	}
 	if matchID == "" {
 		return 0, 0, "", false, nil
 	}

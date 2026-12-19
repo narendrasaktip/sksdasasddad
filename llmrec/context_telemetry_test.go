@@ -332,6 +332,9 @@ FROM llm_context WHERE task_id=$1 ORDER BY id`, taskOn)
 		}
 		got = append(got, c)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 3 {
 		t.Fatalf("llm_context rows = %d, want 3 (stream ok, complete ok, stream error)", len(got))
 	}

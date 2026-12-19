@@ -131,7 +131,8 @@ AND contype IN ('c','f','p','u') ORDER BY 1`,
 				if err := rows.Scan(&line); err != nil {
 					t.Fatal(err)
 				}
-				b.WriteString(line + "\n")
+				b.WriteString(line)
+				b.WriteString("\n")
 			}
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)

@@ -711,6 +711,9 @@ func TestClaimLostEndsGateWait(t *testing.T) {
 			}
 			ids = append(ids, id)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return ids
 	}
 	waitUntil(t, "the gate request", func() bool { return len(openRows()) == 1 })

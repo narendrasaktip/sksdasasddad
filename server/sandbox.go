@@ -177,6 +177,9 @@ WHERE conversation_id=$1 AND status='active'`, convID); err == nil {
 					convTaskIDs = append(convTaskIDs, taskID)
 				}
 			}
+			if err := rows.Err(); err != nil {
+				log.Printf("[sandbox] failed to read conversation target pins: %v", err)
+			}
 		}
 		// Inherit the owning task's operator-approved scope so a task-bound
 		// conversation's egress proxy is not deny-all when the operator
@@ -240,6 +243,9 @@ func applyTaskScope(pg *db.DB, tid int64, addDom func(string), addCIDR func(stri
 				}
 			}
 		}
+		if err := rows.Err(); err != nil {
+			log.Printf("[sandbox] failed to read task scope: %v", err)
+		}
 	}
 	// Company grants are frozen at operator-approval time in task_scope_egress.
 	// Reading live company_scope/assets here let the planner's add_company_scope
@@ -270,6 +276,9 @@ func applyTaskScope(pg *db.DB, tid int64, addDom func(string), addCIDR func(stri
 					addCIDR(pat)
 				}
 			}
+		}
+		if err := rows.Err(); err != nil {
+			log.Printf("[sandbox] failed to read task intercept allow rules: %v", err)
 		}
 	}
 }

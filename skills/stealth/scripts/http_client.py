@@ -26,12 +26,12 @@ import time
 
 try:
     from curl_cffi import requests as creq
-except Exception:  # pragma: no cover - image without curl_cffi
+except ImportError:  # pragma: no cover - image without curl_cffi
     creq = None
 
 try:
     import requests as rq
-except Exception:
+except ImportError:
     rq = None
 
 BLOCK_STATUS = {403, 429, 502, 503, 504}
@@ -52,8 +52,8 @@ def load_jar(path):
             if "cookies" in data and isinstance(data["cookies"], list):
                 return {c["name"]: c["value"] for c in data["cookies"] if "name" in c}
             return {str(k): str(v) for k, v in data.items()}
-    except Exception as e:
-        log("cookie jar unreadable (%s)" % e)
+    except (OSError, ValueError) as e:
+        log(f"cookie jar unreadable ({e})")
     return {}
 
 
@@ -64,8 +64,8 @@ def save_jar(path, jar):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(jar, f, indent=1)
-    except Exception as e:
-        log("cookie jar save failed (%s)" % e)
+    except OSError as e:
+        log(f"cookie jar save failed ({e})")
 
 
 def absorb_set_cookie(resp, jar):
@@ -73,8 +73,8 @@ def absorb_set_cookie(resp, jar):
     raw = None
     try:
         raw = resp.headers.get_list("set-cookie")  # curl_cffi / requests
-    except Exception:
-        pass
+    except (AttributeError, TypeError):
+        raw = None
     if not raw:
         single = resp.headers.get("set-cookie")
         raw = [single] if single else []
@@ -92,12 +92,7 @@ def absorb_set_cookie(resp, jar):
 def rand_ipv4():
     # Documentation-ish/random public-looking address; only used when the target
     # trusts X-Forwarded-For (the skill says to confirm the header is honoured).
-    return "%d.%d.%d.%d" % (
-        random.randint(1, 223),
-        random.randint(0, 255),
-        random.randint(0, 255),
-        random.randint(1, 254),
-    )
+    return f"{random.randint(1, 223)}.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
 
 
 def retry_after_seconds(resp, default):
@@ -106,14 +101,14 @@ def retry_after_seconds(resp, default):
         return default
     try:
         return max(0.0, float(v))
-    except Exception:
+    except (TypeError, ValueError):
         return default
 
 
 def request_once(url, method, headers, body, jar, impersonate, timeout, proxy):
     h = dict(headers)
     if jar:
-        h["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in jar.items())
+        h["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
     if creq is not None:
         kwargs = {"headers": h, "timeout": timeout, "allow_redirects": True}
         if body is not None:
@@ -184,10 +179,10 @@ def main():
             resp = request_once(args.url, args.method, h, body, jar, args.impersonate or None, args.timeout, args.proxy or None)
             try:
                 text = resp.text
-            except Exception:
+            except (AttributeError, UnicodeDecodeError, ValueError):
                 text = ""
-        except Exception as e:
-            log("attempt %d transport error: %s" % (attempt, e))
+        except Exception as e:  # noqa: BLE001 - network clients raise provider-specific errors
+            log(f"attempt {attempt} transport error: {e}")
             if attempt > args.max_retries:
                 return 2
             time.sleep(min(60.0, args.backoff_base * (2 ** (attempt - 1))) + random.uniform(0, args.jitter))
@@ -196,14 +191,14 @@ def main():
         absorb_set_cookie(resp, jar)
         last_resp, last_text = resp, text
         status = resp.status_code
-        log("attempt %d status=%d len=%d xff=%s" % (attempt, status, len(text), h.get("X-Forwarded-For", "-")))
+        log(f"attempt {attempt} status={status} len={len(text)} xff={h.get('X-Forwarded-For', '-')}")
 
         blocked = status in BLOCK_STATUS or is_challenge(resp, text)
         if not blocked or attempt > args.max_retries:
             break
         delay = retry_after_seconds(resp, min(60.0, args.backoff_base * (2 ** (attempt - 1))))
         delay += random.uniform(0, args.jitter)
-        log("blocked (%d) — sleeping %.2fs before retry" % (status, delay))
+        log(f"blocked ({status}) — sleeping {delay:.2f}s before retry")
         time.sleep(delay)
 
     if jar:

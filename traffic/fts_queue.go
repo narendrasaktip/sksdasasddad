@@ -61,6 +61,11 @@ func (q *ftsQueue) resume() {
 			jobs = append(jobs, j)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		slog.Error("[traffic] failed to read pending full-text entries", "err", err)
+		return
+	}
 	rows.Close()
 	if len(jobs) > 0 {
 		slog.Info("[traffic] indexing exchanges left unindexed by the last run", "count", len(jobs))

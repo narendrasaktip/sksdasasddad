@@ -281,6 +281,9 @@ func (s *ExplorationStore) waitCandidateHint(ctx context.Context, now time.Time)
 			break
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return ""
+	}
 	if len(cand) == 0 {
 		return "No node in this task currently satisfies the wait prerequisite rules."
 	}

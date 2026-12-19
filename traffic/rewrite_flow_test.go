@@ -73,6 +73,9 @@ FROM exchange_rewrites WHERE exchange_id=? ORDER BY seq`, id)
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

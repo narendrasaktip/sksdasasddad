@@ -200,7 +200,9 @@ func (p *captureLaunchPromptProvider) Complete(_ context.Context, req llm.Comple
 func (p *captureLaunchPromptProvider) Stream(_ context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	p.record(req)
 	return func(yield func(llm.StreamEvent, error) bool) {
-		yield(llm.StreamEvent{Type: llm.SETextDelta, Text: "done"}, nil)
+		if !yield(llm.StreamEvent{Type: llm.SETextDelta, Text: "done"}, nil) {
+			return
+		}
 		yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: "end_turn"}, nil)
 	}
 }

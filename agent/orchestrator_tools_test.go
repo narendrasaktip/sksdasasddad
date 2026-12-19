@@ -51,7 +51,9 @@ func (p *captureToolNamesProvider) Complete(_ context.Context, req llm.Completio
 func (p *captureToolNamesProvider) Stream(_ context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	p.record(req)
 	return func(yield func(llm.StreamEvent, error) bool) {
-		yield(llm.StreamEvent{Type: llm.SETextDelta, Text: "ok"}, nil)
+		if !yield(llm.StreamEvent{Type: llm.SETextDelta, Text: "ok"}, nil) {
+			return
+		}
 		yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: "end_turn"}, nil)
 	}
 }

@@ -1894,9 +1894,9 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 					// reporter/server tool), so tell it to dispatch the binding as an
 					// intent instead of pointing at a tool it does not have — 41% of
 					// prove_goal calls hit this refusal and re-tried verbatim.
-					fix := fmt.Sprintf("bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with a fact backed by a recorded operator message")
+					fix := "bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with a fact backed by a recorded operator message"
 					if t.worker == "planner" {
-						fix = "dispatch a worker intent that binds verified traffic to finding " + fmt.Sprintf("%d", ev) + " (search the captured traffic with traffic_search, then call bind_finding_traffic) — the planner cannot bind traffic itself"
+						fix = fmt.Sprintf("dispatch a worker intent that binds verified traffic to finding %d (search the captured traffic with traffic_search, then call bind_finding_traffic) — the planner cannot bind traffic itself", ev)
 					}
 					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d cannot close goal %d (%s). The finding remains recorded and visible; %s. Goal %d stays open.", ev, goal, check.Reason, fix, goal)), nil
 				}
