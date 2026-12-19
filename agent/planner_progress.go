@@ -49,9 +49,9 @@ type planningProvider struct {
 }
 
 func (p *planningProvider) observe(stop string) {
-	if stop == "refusal" || stop == "content_filter" {
-		p.refused.Store(true)
-	}
+	// Track the LAST call's outcome: a refusal recovered by the authorized-test
+	// retry (a later non-refusal call) must not be reported as a refused round.
+	p.refused.Store(stop == "refusal" || stop == "content_filter")
 }
 func (p *planningProvider) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	if p.budget != nil && p.budget.HardExhausted() {
