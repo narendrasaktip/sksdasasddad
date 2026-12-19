@@ -865,6 +865,42 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		// enforces the same scope policy). No direct egress network, no bypass.
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyHost, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyHost, DefaultSocksPort)
+		workerEnv := []string{
+			"PATH=/workspace/.tools/bin:/workspace/.pylibs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=/home/exec",
+			"LANG=C.UTF-8",
+			"TERM=xterm",
+			"PYTHONPATH=/workspace/.pylibs",
+			"npm_config_prefix=/workspace/.tools",
+			"npm_config_cache=/tmp/.npm-cache",
+			"PIP_CACHE_DIR=/tmp/.pip-cache",
+			"PIP_NO_INPUT=1",
+			"GEM_HOME=/workspace/.tools/gem",
+			"HTTP_PROXY=" + proxyURL,
+			"HTTPS_PROXY=" + proxyURL,
+			"ALL_PROXY=" + socksURL,
+			"NO_PROXY=localhost,127.0.0.1",
+			// proxychains4 reads this; --init writes the file from
+			// ALL_PROXY at start (rootfs is read-only, /etc stub is tor).
+			"PROXYCHAINS_CONF_FILE=/tmp/proxychains4.conf",
+			"http_proxy=" + proxyURL,
+			"https_proxy=" + proxyURL,
+			"all_proxy=" + socksURL,
+			"no_proxy=localhost,127.0.0.1",
+		}
+		// The recording proxy's CA is mounted at the panel path below; point the
+		// common TLS clients in the worker at it so HTTPS through the capture
+		// proxy verifies instead of failing with CERTIFICATE_VERIFY_FAILED.
+		if _, err := os.Stat(filepath.Join(b.hostTrafficCADir(ctx), "mitmproxy-ca-cert.pem")); err == nil {
+			ca := "/app/data/traffic/_ca/mitmproxy-ca-cert.pem"
+			workerEnv = append(workerEnv,
+				"SSL_CERT_FILE="+ca,
+				"CURL_CA_BUNDLE="+ca,
+				"REQUESTS_CA_BUNDLE="+ca,
+				"GIT_SSL_CAINFO="+ca,
+				"NODE_EXTRA_CA_CERTS="+ca,
+			)
+		}
 		workerSpec := map[string]any{
 			"Image":      b.cfg.WorkerImage,
 			"Cmd":        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
@@ -877,29 +913,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			// later exec in the same task sees it without an extra export.
 			// /tmp is excluded on purpose — it is mounted noexec, so a binary
 			// installed there downloads fine and then cannot be executed.
-			"Env": []string{
-				"PATH=/workspace/.tools/bin:/workspace/.pylibs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-				"HOME=/home/exec",
-				"LANG=C.UTF-8",
-				"TERM=xterm",
-				"PYTHONPATH=/workspace/.pylibs",
-				"npm_config_prefix=/workspace/.tools",
-				"npm_config_cache=/tmp/.npm-cache",
-				"PIP_CACHE_DIR=/tmp/.pip-cache",
-				"PIP_NO_INPUT=1",
-				"GEM_HOME=/workspace/.tools/gem",
-				"HTTP_PROXY=" + proxyURL,
-				"HTTPS_PROXY=" + proxyURL,
-				"ALL_PROXY=" + socksURL,
-				"NO_PROXY=localhost,127.0.0.1",
-				// proxychains4 reads this; --init writes the file from
-				// ALL_PROXY at start (rootfs is read-only, /etc stub is tor).
-				"PROXYCHAINS_CONF_FILE=/tmp/proxychains4.conf",
-				"http_proxy=" + proxyURL,
-				"https_proxy=" + proxyURL,
-				"all_proxy=" + socksURL,
-				"no_proxy=localhost,127.0.0.1",
-			},
+			"Env": workerEnv,
 			"Labels": map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentWorker,
