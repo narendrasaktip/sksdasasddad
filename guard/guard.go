@@ -307,6 +307,10 @@ var readOnlyTools = map[string]bool{
 	"WebFetch": true, "web_search": true,
 	"list_assets": true, "list_findings": true, "list_facts": true,
 	"list_companies": true, "graph_overview": true, "get_worker_output": true,
+	"task_brief": true, "node_detail": true, "lease_status": true, "egress_status": true,
+	"traffic_search": true, "traffic_get": true, "traffic_blob": true, "traffic_messages": true,
+	"traffic_surface": true, "traffic_ai_surface": true, "traffic_signals": true, "diff_identity": true,
+	"expand_digest": true, "get_intent_context": true, "get_task_node_detail": true,
 }
 
 func isReadOnlyTool(tool string) bool {

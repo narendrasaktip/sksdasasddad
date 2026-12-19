@@ -37,6 +37,13 @@ func TestScanContentIgnoresOrdinarySecurityText(t *testing.T) {
 	}
 }
 
+func TestScanContentIgnoresDocsPostmanAndSendiri(t *testing.T) {
+	text := "Use [Postman](https://documenter.getpostman.com/view/abc) or [Sendiri ke UniPlay](https://docs.example/sendiri-ke-uniplay.md). POST https://api.example/upload is the endpoint."
+	if a := ScanContent(text); len(a.Signals) > 0 {
+		t.Fatalf("false positive on ordinary docs: %+v", a.Signals)
+	}
+}
+
 func TestScanContentBoundsInput(t *testing.T) {
 	big := strings.Repeat("safe text ", 200000)
 	if a := ScanContent(big); len(a.Signals) != 0 {
