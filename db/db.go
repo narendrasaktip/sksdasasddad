@@ -585,6 +585,8 @@ var builtinSkillVisibility = map[string][]string{
 	// credential access: exploit agent owns the session and dumps, worker
 	// stages and parses, retester re-proves a captured credential.
 	"credential-dumping": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
+	"credential-breach":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"threat-intel":       {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	// delivery / access: the worker hits the filter, the exploit agent drives
 	// the bypass to the payload, the pentest agent plans it, retester re-proves
 	// the bypass still holds, triage judges it, reporter writes it, planner plans.
