@@ -96,7 +96,7 @@ const PAGE = 200; // history page size
 const SYSTEM_SCAN_PAGE = 500; // generic activity pages scanned to recover sparse system audit events
 const MAX_KEEP = 4000; // per-session in-memory cap; older pages re-fetched on scroll-up
 const STREAM_WINDOW_MS = 5000; // "live" = activity seen within this window
-const MAX_WORKER_MESSAGE_CHARS = 4000;
+const MAX_WORKER_MESSAGE_CHARS = 100000;
 
 function newWorkerMessageRequestID(): string {
   return (

@@ -10,7 +10,8 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-const maxWorkerMessageBytes = 64 << 10
+const maxWorkerMessageBytes = 1 << 20
+const maxChatMessageRunes = 100000
 
 func validWorkerMessageRequestID(id string) bool {
 	if id == "" || len(id) > 128 {
@@ -66,8 +67,8 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Message cannot be empty")
 		return
 	}
-	if len([]rune(message)) > 4000 {
-		writeErr(w, http.StatusBadRequest, "Message must not exceed 4000 characters")
+	if len([]rune(message)) > maxChatMessageRunes {
+		writeErr(w, http.StatusBadRequest, "Message must not exceed 100000 characters")
 		return
 	}
 	if !validWorkerMessageRequestID(requestID) {

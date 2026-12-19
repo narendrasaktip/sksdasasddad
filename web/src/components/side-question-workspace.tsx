@@ -182,7 +182,7 @@ function SidePanel({
             aria-label={t("Side question")}
             placeholder={t("Ask about the current context…")}
             value={side.draft}
-            maxLength={4000}
+            maxLength={100000}
             disabled={side.busy}
             onChange={(event) => side.setDraft(event.target.value)}
             onKeyDown={(event) => {

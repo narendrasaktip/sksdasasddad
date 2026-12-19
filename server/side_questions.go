@@ -338,7 +338,7 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		writeJSON(w, 200, map[string]any{"items": items, "current": current, "next_cursor": next, "snapshot": meta})
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var in struct {
 		Question string `json:"question"`
 		ClientID string `json:"client_request_id"`
@@ -348,8 +348,8 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		return
 	}
 	in.Question = strings.TrimSpace(in.Question)
-	if in.Question == "" || len([]rune(in.Question)) > 4000 || !validWorkerMessageRequestID(in.ClientID) {
-		writeErr(w, 400, "question must be 1–4000 characters with a valid request ID")
+	if in.Question == "" || len([]rune(in.Question)) > maxChatMessageRunes || !validWorkerMessageRequestID(in.ClientID) {
+		writeErr(w, 400, "question must be 1–100000 characters with a valid request ID")
 		return
 	}
 	s.side.commands.Lock()
