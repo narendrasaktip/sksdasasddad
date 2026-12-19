@@ -1712,3 +1712,44 @@ CREATE INDEX IF NOT EXISTS idx_sec_events_time
     ON sec_security_events(tenant_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sec_events_type
     ON sec_security_events(tenant_id, event_type, id DESC);
+
+-- Runtime detection rules (Sigma) and their versioned bodies.
+CREATE TABLE IF NOT EXISTS sec_detection_rules (
+    id              BIGSERIAL PRIMARY KEY,
+    tenant_id       TEXT NOT NULL DEFAULT 'default',
+    name            TEXT NOT NULL,
+    severity        TEXT NOT NULL DEFAULT 'medium'
+                      CHECK (severity IN ('info','low','medium','high','critical')),
+    format          TEXT NOT NULL DEFAULT 'sigma',
+    status          TEXT NOT NULL DEFAULT 'active'
+                      CHECK (status IN ('active','disabled')),
+    current_version INTEGER NOT NULL DEFAULT 1,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, name)
+);
+CREATE TABLE IF NOT EXISTS sec_rule_versions (
+    rule_id    BIGINT NOT NULL REFERENCES sec_detection_rules(id) ON DELETE CASCADE,
+    version    INTEGER NOT NULL,
+    content    TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (rule_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_sec_detection_rules_active
+    ON sec_detection_rules(tenant_id, status, format);
+
+-- Threat-intelligence indicators matched by the runtime risk engine.
+CREATE TABLE IF NOT EXISTS sec_threat_indicators (
+    id          BIGSERIAL PRIMARY KEY,
+    tenant_id   TEXT NOT NULL DEFAULT 'default',
+    type        TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'active'
+                  CHECK (status IN ('active','expired','disabled')),
+    source      TEXT NOT NULL DEFAULT '',
+    valid_until TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, type, value)
+);
+CREATE INDEX IF NOT EXISTS idx_sec_threat_indicators_active
+    ON sec_threat_indicators(tenant_id, type, status);
