@@ -6,12 +6,14 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Autumn-27/artex/outbound"
 	xproxy "golang.org/x/net/proxy"
@@ -57,8 +59,81 @@ func dialUpstreamProxy(ctx context.Context, u *url.URL, network, addr string) (n
 		}
 		return d.(xproxy.ContextDialer).DialContext(ctx, network, addr)
 	}
+	if u.Scheme == "socks4" || u.Scheme == "socks4a" {
+		return dialSOCKS4(ctx, u, addr, u.Scheme == "socks4a")
+	}
 	var d net.Dialer
 	return dialHTTPUpstreamProxy(ctx, u, addr, d.DialContext)
+}
+
+func dialSOCKS4(ctx context.Context, u *url.URL, addr string, allowDomain bool) (net.Conn, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, errors.New("global egress proxy: " + err.Error())
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, errors.New("global egress proxy: invalid target port")
+	}
+	var userid string
+	if u.User != nil {
+		userid = u.User.Username()
+	}
+	ip := net.ParseIP(host)
+	if ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			ip = ip4
+		} else {
+			return nil, errors.New("global egress proxy: SOCKS4 does not support IPv6 targets")
+		}
+	} else if !allowDomain {
+		return nil, fmt.Errorf("global egress proxy: SOCKS4 requires IPv4 target, got %q", host)
+	}
+	proxyAddr := u.Host
+	if u.Port() == "" {
+		proxyAddr = net.JoinHostPort(u.Hostname(), "1080")
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, errors.New("global egress proxy: cannot connect")
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = conn.Close()
+		}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	if dl, has := ctx.Deadline(); has && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetDeadline(deadline)
+	req := []byte{0x04, 0x01, byte(port >> 8), byte(port)}
+	if ip != nil {
+		req = append(req, ip...)
+	} else {
+		req = append(req, 0, 0, 0, 1)
+	}
+	req = append(req, []byte(userid)...)
+	req = append(req, 0)
+	if ip == nil {
+		req = append(req, []byte(host)...)
+		req = append(req, 0)
+	}
+	if _, err := conn.Write(req); err != nil {
+		return nil, errors.New("global egress proxy: SOCKS4 request failed")
+	}
+	var resp [8]byte
+	if _, err := io.ReadFull(conn, resp[:]); err != nil {
+		return nil, errors.New("global egress proxy: SOCKS4 response failed")
+	}
+	if resp[0] != 0x00 || resp[1] != 0x5a {
+		return nil, fmt.Errorf("global egress proxy: SOCKS4 CONNECT failed with code 0x%02x", resp[1])
+	}
+	_ = conn.SetDeadline(time.Time{})
+	ok = true
+	return conn, nil
 }
 
 func dialHTTPUpstreamProxy(ctx context.Context, u *url.URL, addr string, connect DialFunc) (net.Conn, error) {

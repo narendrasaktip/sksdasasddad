@@ -365,6 +365,7 @@ type Manager struct {
 	// into agent Bash env. captchaProvider is the optional solver service name.
 	skillKeys       map[string]string
 	captchaProvider string
+	proxyHealth     *proxyHealthCache
 }
 
 // Settings keys the UI toggles at runtime.
@@ -680,6 +681,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
+	m.startProxyHealthLoop()
 	return m, nil
 }
 
@@ -1167,7 +1169,16 @@ func (m *Manager) HostTools() []actool.CoreTool {
 	return m.traffic.Tools()
 }
 
-func (m *Manager) Assets() *pgdb.AssetStore  { return m.assets }
+func (m *Manager) Assets() *pgdb.AssetStore { return m.assets }
+
+// ClearTaskTaint clears the untrusted-content taint for one task. Called when a
+// human explicitly intervenes (e.g. sends a main-agent message), matching the
+// Taint.Clear contract for human-approved continuation.
+func (m *Manager) ClearTaskTaint(taskID string) {
+	if m != nil && m.taint != nil {
+		m.taint.Clear(taskID)
+	}
+}
 func (m *Manager) PG() *pgdb.DB              { return m.pg }
 func (m *Manager) Traffic() *traffic.Traffic { return m.traffic }
 
@@ -1277,10 +1288,14 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 	}
 	// Keep the browser MCP's egress in sync with the new global proxy too.
 	m.syncBrowserMCPProxy()
+	if m.proxyHealth != nil {
+		go m.refreshProxyHealth(context.Background())
+	}
 	return nil
 }
 
 func (m *Manager) Close() error {
+	m.stopProxyHealthLoop()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.traffic != nil {

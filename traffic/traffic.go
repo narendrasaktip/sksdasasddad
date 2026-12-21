@@ -637,11 +637,11 @@ func ValidateProxyURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("parse proxy address %q: %w", raw, err)
 	}
 	switch u.Scheme {
-	case "http", "https", "socks5":
+	case "http", "https", "socks4", "socks4a", "socks5":
 	case "":
-		return nil, fmt.Errorf("proxy %q is missing a scheme (use http://, https://, or socks5://)", raw)
+		return nil, fmt.Errorf("proxy %q is missing a scheme (use http://, https://, socks4://, socks4a://, or socks5://)", raw)
 	default:
-		return nil, fmt.Errorf("unsupported proxy scheme %q (use http, https, or socks5)", u.Scheme)
+		return nil, fmt.Errorf("unsupported proxy scheme %q (use http, https, socks4, socks4a, or socks5)", u.Scheme)
 	}
 	if u.Host == "" {
 		return nil, fmt.Errorf("proxy %q is missing a host", raw)

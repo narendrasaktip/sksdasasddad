@@ -115,3 +115,20 @@ func TestAssessProcEnvironIsHostEscape(t *testing.T) {
 		t.Fatalf("signals=%v", ids)
 	}
 }
+
+func TestEnvDumpDoesNotMatchEnvSubstring(t *testing.T) {
+	for _, cmd := range []string{"curl https://target/environment", "python3 -m venv .venv", "cat dotenv.example"} {
+		a := Assess(Input{Tool: "Bash", Command: cmd})
+		for _, s := range a.Signals {
+			if s.ID == "env_dump" {
+				t.Fatalf("command %q wrongly flagged env_dump: %+v", cmd, a.Signals)
+			}
+		}
+	}
+	for _, cmd := range []string{"env", "env | grep HTTPS_PROXY", "printenv HTTPS_PROXY"} {
+		a := Assess(Input{Tool: "Bash", Command: cmd})
+		if !signalIDs(a)["env_dump"] {
+			t.Fatalf("real env dump %q not detected: %+v", cmd, a.Signals)
+		}
+	}
+}

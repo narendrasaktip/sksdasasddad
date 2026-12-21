@@ -13,6 +13,29 @@ import (
 	"time"
 )
 
+func TestParseVendorProxyFormats(t *testing.T) {
+	cases := []struct{ raw, want string }{
+		{"proxy.example:3128", "http://proxy.example:3128"},
+		{"proxy.example,3128", "http://proxy.example:3128"},
+		{"proxy.example:3128:user:pass", "http://user:pass@proxy.example:3128"},
+		{"proxy.example,3128,user,pass", "http://user:pass@proxy.example:3128"},
+		{"user:pass@proxy.example:3128", "http://user:pass@proxy.example:3128"},
+		{"socks5://user:pass@proxy.example:1080", "socks5://user:pass@proxy.example:1080"},
+		{"socks4://user@proxy.example:1080", "socks4://user@proxy.example:1080"},
+		{"socks4a://proxy.example:1080", "socks4a://proxy.example:1080"},
+	}
+	for _, c := range cases {
+		urls, err := Parse(c.raw)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", c.raw, err)
+			continue
+		}
+		if len(urls) != 1 || urls[0].String() != c.want {
+			t.Errorf("Parse(%q) = %v, want [%s]", c.raw, urls, c.want)
+		}
+	}
+}
+
 func TestParseRejectsBadEntries(t *testing.T) {
 	if _, err := Parse(" "); err == nil {
 		t.Fatal("empty list should fail")
@@ -203,6 +226,42 @@ func TestDialFailsFastOnSharedQuota429(t *testing.T) {
 	}
 	if got := connections.Load(); got != firstAttempts {
 		t.Fatalf("cooldown still dialed upstream: %d -> %d", firstAttempts, got)
+	}
+}
+
+func TestDialSocks4Handshake(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got := make(chan string, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var hdr [8]byte
+		if _, err := io.ReadFull(c, hdr[:]); err != nil {
+			return
+		}
+		userid, _ := bufio.NewReader(c).ReadString(0)
+		got <- strings.TrimRight(userid, "\x00") + "|" + net.IP(hdr[4:8]).String()
+		_, _ = c.Write([]byte{0x00, 0x5a, 0, 0, 0, 0, 0, 0})
+	}()
+	u, err := Parse("socks4://alice@" + ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Pool{}
+	conn, err := p.DialOne(context.Background(), u[0], "203.0.113.9:8080")
+	if err != nil {
+		t.Fatalf("DialOne socks4: %v", err)
+	}
+	_ = conn.Close()
+	if h := <-got; h != "alice|203.0.113.9" {
+		t.Fatalf("SOCKS4 request = %q", h)
 	}
 }
 

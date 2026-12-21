@@ -259,6 +259,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		b := s.agentsForTask(t)
 		return b.pl, b.wk
 	})
+	s.engine.SetHealthyProxyResolver(s.m.HealthyGlobalProxy)
 	// Global readiness (Ready()/llm_configured): a global active LLM provider is
 	// installed. Task-level runnability is separate (ReadyFor → the resolver above).
 	s.engine.SetReadiness(func() bool {
@@ -1013,6 +1014,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/chat-bridges/{kind}/test", s.chatBridgeTest)
 	mux.HandleFunc("POST /api/settings/web-search/test", s.testWebSearch)
 	mux.HandleFunc("POST /api/settings/global-proxy/test", s.testGlobalProxy)
+	mux.HandleFunc("GET /api/settings/global-proxy/status", s.globalProxyStatus)
 	mux.HandleFunc("GET /api/report", s.getReport)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
@@ -4623,7 +4625,8 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 // means the stored list. Always 200 with {results:[{proxy,ok,error?}]}.
 func (s *Server) testGlobalProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Proxy string `json:"global_proxy"`
+		Proxy  string `json:"global_proxy"`
+		Target string `json:"target"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
 		writeErr(w, 400, err.Error())
@@ -4638,13 +4641,19 @@ func (s *Server) testGlobalProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	// Canary: a plain TLS endpoint every proxy should reach. Only the TCP+CONNECT
-	// handshake is exercised — that is what a dead/blocked proxy fails at.
-	const canary = "api.ipify.org:443"
+	// Default canary: a plain TLS endpoint every proxy should reach. Optional
+	// target lets the operator test the same path the task will use (target
+	// allowlist/block and per-target 403/429 still apply after the handshake).
+	target, err := normalizeProxyTestTarget(req.Target)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	type result struct {
-		Proxy string `json:"proxy"`
-		OK    bool   `json:"ok"`
-		Error string `json:"error,omitempty"`
+		Proxy     string `json:"proxy"`
+		OK        bool   `json:"ok"`
+		LatencyMS int64  `json:"latency_ms,omitempty"`
+		Error     string `json:"error,omitempty"`
 	}
 	results := make([]result, len(urls))
 	var wg sync.WaitGroup
@@ -4655,13 +4664,16 @@ func (s *Server) testGlobalProxy(w http.ResponseWriter, r *http.Request) {
 			results[i].Proxy = u.Redacted()
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 			defer cancel()
+			started := time.Now()
 			p := &outbound.Pool{}
-			conn, err := p.DialOne(ctx, u, canary)
+			conn, err := p.DialOne(ctx, u, target)
 			if err != nil {
 				results[i].Error = err.Error()
+				results[i].LatencyMS = time.Since(started).Milliseconds()
 				return
 			}
 			_ = conn.Close()
+			results[i].LatencyMS = time.Since(started).Milliseconds()
 			results[i].OK = true
 		}(i, u)
 	}
@@ -4672,11 +4684,43 @@ func (s *Server) testGlobalProxy(w http.ResponseWriter, r *http.Request) {
 			okCount++
 		}
 	}
-	writeJSON(w, 200, map[string]any{"ok": okCount > 0, "ok_count": okCount, "total": len(results), "results": results})
+	writeJSON(w, 200, map[string]any{
+		"ok": okCount > 0, "ok_count": okCount, "total": len(results),
+		"target": target, "results": results,
+	})
 }
 
 // mainSessions lists the task's main-agent conversation segments (newest-first) and
 // the current one. The frontend renders these as switchable sessions under Main Agent.
+func normalizeProxyTestTarget(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "api.ipify.org:443", nil
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			return "", fmt.Errorf("invalid test target %q", raw)
+		}
+		port := u.Port()
+		if port == "" {
+			if strings.EqualFold(u.Scheme, "https") {
+				port = "443"
+			} else {
+				port = "80"
+			}
+		}
+		return net.JoinHostPort(u.Hostname(), port), nil
+	}
+	if _, _, err := net.SplitHostPort(raw); err == nil {
+		return raw, nil
+	}
+	if strings.Contains(raw, ":") {
+		return "", fmt.Errorf("invalid test target %q (use host:port or URL)", raw)
+	}
+	return net.JoinHostPort(raw, "443"), nil
+}
+
 func (s *Server) mainSessions(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
@@ -4778,6 +4822,10 @@ var (
 // one it answers with the rule handler and returns mode "rule" and the reply.
 // It fails with errTaskChatDeleting or errTaskChatBusy.
 func (s *Server) startTaskChat(t *Task, turn taskChatTurn) (mode, reply string, err error) {
+	// A human turn is an explicit operator intervention: clear a stale taint
+	// flag from target text so the agent is not stuck read-only for the full
+	// 15-minute TTL after the operator has reviewed and continued the task.
+	s.m.ClearTaskTaint(t.ID)
 	agentMessage := turn.AgentMessage
 	if agentMessage == "" {
 		agentMessage = turn.Message

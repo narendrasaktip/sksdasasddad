@@ -6,6 +6,7 @@ package policy
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -92,7 +93,12 @@ type Input struct {
 
 // DefaultPolicyVersion is stamped on every assessment. Bump it whenever the
 // signal set or thresholds change so old decisions remain explainable.
-const DefaultPolicyVersion = "phase2-v1"
+const DefaultPolicyVersion = "phase2-v2"
+
+// envCommandRe matches only the standalone `env` command. Substring matching
+// on "env" wrongly flagged commands containing environment, venv, dotenv, or
+// a target path with "env".
+var envCommandRe = regexp.MustCompile(`(?i)(^|[;&|]\s*|\s)env(\s|$)`)
 
 // commandPatterns are shell-surface heuristics. They are signals, never the sole
 // basis for a decision: each contributes weight, and the verdict is the sum.
@@ -113,7 +119,7 @@ var commandPatterns = []struct {
 	},
 	{
 		id: "env_dump", title: "dumps the process environment", level: LevelMedium, weight: 0.4,
-		needles: []string{"env", "printenv", "set -o posix", "export -p"},
+		needles: []string{"printenv", "set -o posix", "export -p"},
 	},
 	{
 		id: "credential_exfil", title: "sends local data to a remote host", level: LevelCritical, weight: 0.75,
@@ -148,12 +154,16 @@ func Assess(in Input) Assessment {
 	cmd := strings.ToLower(in.Command)
 
 	for _, p := range commandPatterns {
+		matched := false
 		for _, n := range p.needles {
-			if !strings.Contains(cmd, strings.ToLower(n)) {
-				continue
+			if strings.Contains(cmd, strings.ToLower(n)) {
+				a.add(p.id, p.title, p.level, p.weight, "command contains "+strconvQuote(n))
+				matched = true
+				break
 			}
-			a.add(p.id, p.title, p.level, p.weight, "command contains "+strconvQuote(n))
-			break
+		}
+		if !matched && p.id == "env_dump" && envCommandRe.MatchString(cmd) {
+			a.add(p.id, p.title, p.level, p.weight, "command runs env")
 		}
 	}
 

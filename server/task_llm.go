@@ -982,7 +982,7 @@ func (r liveWireRuntime) UpstreamProxy() string {
 	if r.s == nil || r.s.m == nil {
 		return ""
 	}
-	return r.s.m.GlobalProxy()
+	return r.s.m.HealthyGlobalProxy()
 }
 
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {

@@ -58,38 +58,136 @@ type Pool struct {
 	dialer     *net.Dialer
 }
 
-// Parse splits a proxy list (comma or newline separated) and validates every
-// entry (http/https/socks5, host required). A scheme-less entry such as
-// user:pass@host:port defaults to http:// — that is the shape proxy vendors
-// hand out. An empty input is an error.
+// Parse accepts the common vendor formats, separated by newline, semicolon,
+// or comma when the chunk is a proxy list:
+//
+//	domain:port                  domain,port
+//	domain:port:login:pass       domain,port,login,pass
+//	login:pass@domain:port       http://login:pass@domain:port
+//	http://... / socks4://... / socks4a://... / socks5://... (explicit scheme preserved)
+//
+// Scheme-less entries default to http://. An empty input is an error.
 func Parse(raw string) ([]*url.URL, error) {
 	var out []*url.URL
-	for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
-		part = strings.TrimSpace(part)
-		if part == "" {
+	for _, chunk := range strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
+		chunk = strings.TrimSpace(chunk)
+		if chunk == "" {
 			continue
 		}
-		if !strings.Contains(part, "://") {
-			part = "http://" + strings.TrimPrefix(part, "//")
+		for _, part := range splitProxyChunk(chunk) {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			u, err := parseProxyEntry(part)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, u)
 		}
-		u, err := url.Parse(part)
-		if err != nil {
-			return nil, fmt.Errorf("parse proxy %q: %w", part, err)
-		}
-		switch u.Scheme {
-		case "http", "https", "socks5":
-		default:
-			return nil, fmt.Errorf("unsupported proxy scheme %q (use http, https, or socks5)", u.Scheme)
-		}
-		if u.Hostname() == "" {
-			return nil, fmt.Errorf("proxy %q is missing a host", part)
-		}
-		out = append(out, u)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("empty proxy list")
 	}
 	return out, nil
+}
+
+func splitProxyChunk(chunk string) []string {
+	if !strings.Contains(chunk, ",") {
+		return []string{chunk}
+	}
+	// Comma is both a list separator and the delimiter in vendor rows like
+	// host,port,login,pass. Only treat a chunk as one row when its fields match
+	// that shape; otherwise split it as a proxy list.
+	fields := strings.Split(chunk, ",")
+	if len(fields) == 2 && looksPort(strings.TrimSpace(fields[1])) {
+		return []string{chunk}
+	}
+	if len(fields) == 4 && looksPort(strings.TrimSpace(fields[1])) {
+		return []string{chunk}
+	}
+	return strings.Split(chunk, ",")
+}
+
+func looksPort(raw string) bool {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	return err == nil && n > 0 && n <= 65535
+}
+
+func parseProxyEntry(part string) (*url.URL, error) {
+	raw := part
+	if strings.Contains(part, "://") {
+		u, err := validateParsedProxy(part)
+		if err != nil {
+			return nil, fmt.Errorf("parse proxy %q: %w", raw, err)
+		}
+		return u, nil
+	}
+	// login:pass@host:port or user:pass@host (no explicit scheme).
+	if at := strings.LastIndex(part, "@"); at > 0 {
+		part = "http://" + part
+		u, err := validateParsedProxy(part)
+		if err != nil {
+			return nil, fmt.Errorf("parse proxy %q: %w", raw, err)
+		}
+		return u, nil
+	}
+	// host,port,login,pass / host,port
+	if strings.Contains(part, ",") {
+		fields := strings.Split(part, ",")
+		switch {
+		case len(fields) == 2 && looksPort(fields[1]):
+			part = buildProxyURL(fields[0], fields[1], "", "")
+		case len(fields) == 4 && looksPort(fields[1]):
+			part = buildProxyURL(fields[0], fields[1], fields[2], fields[3])
+		default:
+			return nil, fmt.Errorf("parse proxy %q: invalid comma format", raw)
+		}
+		u, err := validateParsedProxy(part)
+		if err != nil {
+			return nil, fmt.Errorf("parse proxy %q: %w", raw, err)
+		}
+		return u, nil
+	}
+	// host:port:login:pass / host:port
+	parts := strings.Split(part, ":")
+	switch {
+	case len(parts) == 2 && looksPort(parts[1]):
+		part = buildProxyURL(parts[0], parts[1], "", "")
+	case len(parts) == 4 && looksPort(parts[1]):
+		part = buildProxyURL(parts[0], parts[1], parts[2], parts[3])
+	default:
+		part = "http://" + strings.TrimPrefix(part, "//")
+	}
+	u, err := validateParsedProxy(part)
+	if err != nil {
+		return nil, fmt.Errorf("parse proxy %q: %w", raw, err)
+	}
+	return u, nil
+}
+
+func buildProxyURL(host, port, user, pass string) string {
+	u := &url.URL{Scheme: "http", Host: net.JoinHostPort(strings.TrimSpace(host), strings.TrimSpace(port))}
+	if user != "" || pass != "" {
+		u.User = url.UserPassword(strings.TrimSpace(user), strings.TrimSpace(pass))
+	}
+	return u.String()
+}
+
+func validateParsedProxy(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch u.Scheme {
+	case "http", "https", "socks4", "socks4a", "socks5":
+	default:
+		return nil, fmt.Errorf("unsupported proxy scheme %q (use http, https, socks4, socks4a, or socks5)", u.Scheme)
+	}
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("proxy %q is missing a host", raw)
+	}
+	return u, nil
 }
 
 // Normalize parses raw and returns the canonical comma-separated form, so a
@@ -270,6 +368,14 @@ func (p *Pool) dialOne(ctx context.Context, u *url.URL, addr string) (net.Conn, 
 		ok = true
 		return conn, nil
 	}
+	if u.Scheme == "socks4" || u.Scheme == "socks4a" {
+		if err := socks4Handshake(conn, u, addr, u.Scheme == "socks4a"); err != nil {
+			return nil, err
+		}
+		_ = conn.SetDeadline(time.Time{})
+		ok = true
+		return conn, nil
+	}
 	if err := httpConnect(conn, u, addr); err != nil {
 		return nil, err
 	}
@@ -341,6 +447,60 @@ func httpConnect(conn net.Conn, u *url.URL, addr string) error {
 			return nil
 		}
 	}
+}
+
+// socks4Handshake sends a SOCKS4 CONNECT request. socks4a allows a hostname in
+// place of the IPv4 destination (the proxy resolves it); regular socks4 expects
+// an IPv4 target. Only the userid field exists in SOCKS4 (password is ignored).
+func socks4Handshake(conn net.Conn, u *url.URL, addr string, allowDomain bool) error {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid SOCKS4 target port %q", portStr)
+	}
+	var userid string
+	if u.User != nil {
+		userid = u.User.Username()
+	}
+	ip := net.ParseIP(host)
+	if ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			ip = ip4
+		} else {
+			return errors.New("SOCKS4 does not support IPv6 targets")
+		}
+	} else if !allowDomain {
+		return fmt.Errorf("SOCKS4 requires an IPv4 target host, got %q (use socks4a:// for hostnames)", host)
+	}
+	req := []byte{0x04, 0x01, byte(port >> 8), byte(port)}
+	if ip != nil {
+		req = append(req, ip...)
+	} else {
+		req = append(req, 0, 0, 0, 1) // SOCKS4a: destination host follows userid
+	}
+	req = append(req, []byte(userid)...)
+	req = append(req, 0)
+	if ip == nil {
+		req = append(req, []byte(host)...)
+		req = append(req, 0)
+	}
+	if _, err := conn.Write(req); err != nil {
+		return err
+	}
+	var resp [8]byte
+	if _, err := io.ReadFull(conn, resp[:]); err != nil {
+		return err
+	}
+	if resp[0] != 0x00 {
+		return errors.New("invalid SOCKS4 response")
+	}
+	if resp[1] != 0x5a {
+		return fmt.Errorf("SOCKS4 CONNECT failed with code 0x%02x", resp[1])
+	}
+	return nil
 }
 
 func socks5Handshake(conn net.Conn, u *url.URL, addr string) error {

@@ -1077,14 +1077,24 @@ export const api = {
   setStealth: (enabled: boolean, force = false) =>
     put<StealthStatus>(`/stealth`, { enabled, force }),
   // Dial every pasted global proxy and report per-entry success.
-  testGlobalProxy: (patch: { global_proxy?: string }) =>
+  testGlobalProxy: (patch: { global_proxy?: string; target?: string }) =>
     post<{
       ok: boolean;
       error?: string;
       ok_count?: number;
       total?: number;
-      results?: { proxy: string; ok: boolean; error?: string }[];
+      target?: string;
+      results?: { proxy: string; ok: boolean; latency_ms?: number; error?: string }[];
     }>(`/settings/global-proxy/test`, patch),
+  globalProxyStatus: () =>
+    get<{
+      ok: boolean;
+      ok_count: number;
+      total: number;
+      checked_at?: string;
+      stale?: boolean;
+      results: { proxy: string; ok: boolean; latency_ms?: number; error?: string; checked_at?: string }[];
+    }>(`/settings/global-proxy/status`),
   // Run a real "test" search with the given (or saved) config to verify it works.
   testWebSearch: (patch: {
     web_search_backend?: string;

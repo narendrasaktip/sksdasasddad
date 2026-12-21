@@ -120,8 +120,9 @@ export default function SystemSettingsPage() {
   const [globalProxyInput, setGlobalProxyInput] = React.useState("");
   const [savingGlobalProxy, setSavingGlobalProxy] = React.useState(false);
   const [testingGlobalProxy, setTestingGlobalProxy] = React.useState(false);
+  const [globalProxyTestTarget, setGlobalProxyTestTarget] = React.useState("");
   const [globalProxyResults, setGlobalProxyResults] = React.useState<
-    { proxy: string; ok: boolean; error?: string }[] | null
+    { proxy: string; ok: boolean; latency_ms?: number; error?: string }[] | null
   >(null);
   const [testing, setTesting] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
@@ -201,6 +202,26 @@ export default function SystemSettingsPage() {
       .catch(() => undefined)
       .finally(() => setLoaded(true));
   }, [apply]);
+
+  // Live global-proxy health snapshot (server refreshes it every 30s).
+  React.useEffect(() => {
+    if (!loaded) return;
+    let active = true;
+    const load = () => {
+      api
+        .globalProxyStatus()
+        .then((r) => {
+          if (active && r.results?.length) setGlobalProxyResults(r.results);
+        })
+        .catch(() => undefined);
+    };
+    void load();
+    const timer = window.setInterval(load, 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [loaded]);
 
   const toggleTraffic = (v: boolean) => {
     setTrafficCapture(v); // optimistic
@@ -397,7 +418,7 @@ export default function SystemSettingsPage() {
     setTestingGlobalProxy(true);
     setGlobalProxyResults(null);
     api
-      .testGlobalProxy({ global_proxy: globalProxyInput.trim() })
+      .testGlobalProxy({ global_proxy: globalProxyInput.trim(), target: globalProxyTestTarget.trim() })
       .then((r) => {
         if (r.error) {
           toast.error(r.error);
@@ -541,7 +562,7 @@ export default function SystemSettingsPage() {
             <CardDescription>
               {rich(
                 t(
-                  "All agents' <b>target traffic</b> egresses through this proxy (hide the source IP / use a jump host). Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = direct connection.",
+                  "All agents' <b>target traffic</b> egresses through this proxy (hide the source IP / use a jump host). Supports <b>http / https / socks4 / socks4a / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = direct connection.",
                 ),
               )}
               <br />
@@ -565,7 +586,7 @@ export default function SystemSettingsPage() {
               <br />
               {rich(
                 t(
-                  "Paste a list from a proxy vendor (e.g. <code>proxyscrape.com</code>) as <code>user:pass@host:port</code> — the scheme defaults to <code>http://</code>. <b>Test</b> dials every entry and shows which ones work before you save.",
+                  "Supported formats (newline/semicolon/comma-separated): <code>host:port</code>, <code>host,port</code>, <code>host:port:login:pass</code>, <code>host,port,login,pass</code>, <code>login:pass@host:port</code>, or full <code>http://</code> / <code>https://</code> / <code>socks4://</code> / <code>socks4a://</code> / <code>socks5://</code> URLs. Scheme defaults to <code>http://</code>. <b>Test</b> dials every entry (optional target host:port/URL) and shows working proxy, latency and error before you save.",
                 ),
               )}
             </CardDescription>
@@ -587,6 +608,13 @@ export default function SystemSettingsPage() {
                 setGlobalProxyResults(null);
               }}
             />
+            <Input
+              value={globalProxyTestTarget}
+              disabled={!loaded || testingGlobalProxy}
+              onChange={(e) => setGlobalProxyTestTarget(e.target.value)}
+              placeholder={t("Optional test target: host:port or URL (default api.ipify.org:443)")}
+              className="font-mono text-xs"
+            />
             <div className="flex items-center gap-2">
               <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
                 {t("Save")}
@@ -606,6 +634,7 @@ export default function SystemSettingsPage() {
                   <li key={r.proxy} className={r.ok ? "text-emerald-600" : "text-destructive"}>
                     {r.ok ? "OK   " : "FAIL "}
                     {r.proxy}
+                    {typeof r.latency_ms === "number" ? ` (${r.latency_ms}ms)` : ""}
                     {r.error ? ` — ${r.error}` : ""}
                   </li>
                 ))}

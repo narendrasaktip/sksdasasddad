@@ -173,7 +173,8 @@ type Engine struct {
 	resolveAuthoritative bool
 	// readiness reports whether a global LLM provider is configured — the signal behind
 	// Ready()/the llm_configured indicator. Wired once at startup; nil → not ready.
-	readiness func() bool
+	readiness    func() bool
+	healthyProxy func() string
 }
 
 type taskRuntime struct {
@@ -203,6 +204,10 @@ func (e *Engine) SetSandbox(client SandboxClient, mode, dataDir string) {
 	e.sandboxDataDir = dataDir
 }
 
+// SetHealthyProxyResolver injects the live, health-filtered global proxy pool
+// into per-task sandbox egress containers.
+func (e *Engine) SetHealthyProxyResolver(fn func() string) { e.healthyProxy = fn }
+
 func (e *Engine) killSandboxTask(taskID string) {
 	if e.sandboxClient == nil || e.sandboxMode != sandbox.ModeRequired {
 		return
@@ -222,7 +227,13 @@ func (e *Engine) withTaskSandbox(ctx context.Context, taskID string) context.Con
 	if e.m != nil {
 		pg = e.m.pg
 	}
-	return agent.WithSandboxRunInfo(ctx, taskSandboxRunInfo(pg, e.sandboxDataDir, taskID))
+	info := taskSandboxRunInfo(pg, e.sandboxDataDir, taskID)
+	if e.healthyProxy != nil {
+		if p := strings.TrimSpace(e.healthyProxy()); p != "" {
+			info.EgressUpstreams = p
+		}
+	}
+	return agent.WithSandboxRunInfo(ctx, info)
 }
 
 // Pause stops a task: marks it paused AND cancels any in-flight planner/worker run
