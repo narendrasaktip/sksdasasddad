@@ -45,6 +45,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -518,6 +519,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   const [olderIntentsHasMore, setOlderIntentsHasMore] = React.useState(false);
   const [hasLoadedOlderIntentsPage, setHasLoadedOlderIntentsPage] = React.useState(false);
   const [loadingOlderIntents, setLoadingOlderIntents] = React.useState(false);
+  const [workerStatusFilter, setWorkerStatusFilter] = React.useState<"all" | "failed" | SessionStatus>("all");
   const [input, setInput] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
@@ -1676,14 +1678,40 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           >
             <div className="flex w-full flex-col gap-3 p-2">
               {(["mainagent", "planner", "system", "worker"] as const).map((role) => {
-                const items = grouped[role];
-                if (!items.length) return null;
+                const roleItems = grouped[role];
+                if (!roleItems.length) return null;
+                const items =
+                  role === "worker" && workerStatusFilter !== "all"
+                    ? roleItems.filter((s) =>
+                        workerStatusFilter === "failed"
+                          ? s.status === "blocked" || s.status === "exhausted"
+                          : s.status === workerStatusFilter,
+                      )
+                    : roleItems;
                 const Meta = roleMeta[role];
                 return (
                   <div key={role} className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                       <Meta.icon className="size-3.5" />
                       {Meta.label}
+                      {role === "worker" && (
+                        <NativeSelect
+                          size="sm"
+                          value={workerStatusFilter}
+                          onChange={(e) => setWorkerStatusFilter(e.target.value as "all" | "failed" | SessionStatus)}
+                          aria-label={t("Filter by status")}
+                          className="ml-auto text-[11px] [&_select]:h-6 [&_select]:py-0 [&_select]:pl-1.5 [&_select]:pr-6 [&_select]:text-[11px]"
+                        >
+                          <NativeSelectOption value="all">{t("All statuses")}</NativeSelectOption>
+                          <NativeSelectOption value="running">{t("Running")}</NativeSelectOption>
+                          <NativeSelectOption value="paused">{t("Paused")}</NativeSelectOption>
+                          <NativeSelectOption value="pending">{t("Pending")}</NativeSelectOption>
+                          <NativeSelectOption value="failed">{t("Failed")}</NativeSelectOption>
+                          <NativeSelectOption value="done">{t("Done")}</NativeSelectOption>
+                          <NativeSelectOption value="stopped">{t("Stopped")}</NativeSelectOption>
+                          <NativeSelectOption value="deleted">{t("Deleted")}</NativeSelectOption>
+                        </NativeSelect>
+                      )}
                       {role === "mainagent" && (
                         <button
                           type="button"
@@ -1878,6 +1906,9 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                           )}
                         </div>
                       </div>
+                    )}
+                    {role === "worker" && items.length === 0 && (
+                      <p className="px-2 py-1 text-xs text-muted-foreground">{t("No intents match this status.")}</p>
                     )}
                     {items.map((s) => {
                       const meta = s.role === "worker" ? sessionMeta.get(s.id) : undefined;

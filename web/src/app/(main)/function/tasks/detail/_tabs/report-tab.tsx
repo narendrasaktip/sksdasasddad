@@ -5,6 +5,7 @@ import * as React from "react";
 import { CheckIcon, CopyIcon, FileTextIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { LocaleToggle } from "@/components/locale-toggle";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,12 +17,13 @@ export function ReportTab({ taskId }: { taskId: string }) {
   const [report, setReport] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
+  const [mode, setMode] = React.useState<"finding" | "full">("finding");
 
   React.useEffect(() => {
     let active = true;
     setLoading(true);
     api
-      .report(taskId)
+      .report(taskId, mode)
       .then((text) => {
         if (active) setReport(text);
       })
@@ -34,7 +36,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
     return () => {
       active = false;
     };
-  }, [taskId]);
+  }, [taskId, mode]);
 
   async function copy() {
     if (!report) return;
@@ -77,7 +79,26 @@ export function ReportTab({ taskId }: { taskId: string }) {
         <CardTitle className="flex items-center gap-2 text-sm">
           <FileTextIcon className="size-4" /> {t("Penetration test report (Markdown)")}
         </CardTitle>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <LocaleToggle />
+          <div className="flex rounded-md border p-0.5">
+            <Button
+              size="sm"
+              variant={mode === "finding" ? "secondary" : "ghost"}
+              className="h-6 px-2 text-xs"
+              onClick={() => setMode("finding")}
+            >
+              {t("Findings report")}
+            </Button>
+            <Button
+              size="sm"
+              variant={mode === "full" ? "secondary" : "ghost"}
+              className="h-6 px-2 text-xs"
+              onClick={() => setMode("full")}
+            >
+              {t("Full report")}
+            </Button>
+          </div>
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
               {copied ? <CheckIcon /> : <CopyIcon />} {t("Copy")}

@@ -19,7 +19,11 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
-	Coverage    *db.CoverageLedger // nil when the task's coverage feature is off
+	// Nodes carries the task's full exploration context (origin/start, goals,
+	// intents, facts, hints, digests) so the report is a complete handoff
+	// document, not only a vulnerability list. Findings stay in Findings.
+	Nodes    []*db.Node
+	Coverage *db.CoverageLedger // nil when the task's coverage feature is off
 
 	// Quality carries the standalone findings-row data (poe level, verification
 	// state, the two attestations, both evidence versions and the reporter-written
@@ -63,8 +67,204 @@ func parseFinding(n *db.Node) findingView {
 
 var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "": 4}
 
-// Markdown renders the report.
+const reportContextTextMax = 1600
+
+func reportPayload(n *db.Node) map[string]any {
+	var p map[string]any
+	if len(n.Payload) > 0 {
+		_ = json.Unmarshal(n.Payload, &p)
+	}
+	return p
+}
+
+func reportPayloadString(p map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if v, ok := p[key]; ok {
+			if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+	}
+	return ""
+}
+
+func reportClip(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s
+	}
+	cut := truncateUTF8Bytes(s, maxBytes)
+	return strings.TrimRight(cut, " \n\t") + "\n… (truncated)"
+}
+
+func reportFenced(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	fence := "```"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	return fence + "\n" + s + "\n" + fence
+}
+
+func reportNodesByKind(nodes []*db.Node, kind string) []*db.Node {
+	out := make([]*db.Node, 0)
+	for _, n := range nodes {
+		if n != nil && n.Kind == kind {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func reportOriginNodes(nodes []*db.Node) []*db.Node {
+	out := make([]*db.Node, 0)
+	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
+		if n.Kind == db.KindBegin || (n.Kind == db.KindFact && n.State == db.StateOrigin) {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func reportNodeLine(b *strings.Builder, n *db.Node, text string, extra string) {
+	if strings.TrimSpace(text) == "" {
+		text = "(empty)"
+	}
+	fmt.Fprintf(b, "- **#%d [%s]** %s%s\n", n.ID, nz(n.State, "unknown"), text, extra)
+}
+
+func renderExplorationContext(b *strings.Builder, nodes []*db.Node) {
+	if len(nodes) == 0 {
+		return
+	}
+	starts := reportOriginNodes(nodes)
+	goals := reportNodesByKind(nodes, db.KindGoal)
+	intents := reportNodesByKind(nodes, db.KindIntent)
+	facts := make([]*db.Node, 0)
+	for _, n := range reportNodesByKind(nodes, db.KindFact) {
+		if n.State != db.StateOrigin {
+			facts = append(facts, n)
+		}
+	}
+	b.WriteString("## Task Context (Exploration Graph)\n\n")
+	if len(starts) > 0 {
+		b.WriteString("### Start\n\n")
+		for _, n := range starts {
+			p := reportPayload(n)
+			reportNodeLine(b, n, reportPayloadString(p, "summary", "description", "text"), "")
+			if g := reportPayloadString(p, "goal"); g != "" {
+				fmt.Fprintf(b, "  - Goal: %s\n", reportClip(g, reportContextTextMax))
+			}
+		}
+		b.WriteString("\n")
+	}
+	if len(goals) > 0 {
+		b.WriteString("### Goals\n\n")
+		for _, n := range goals {
+			p := reportPayload(n)
+			text := reportPayloadString(p, "text", "summary")
+			extra := ""
+			if vc := reportPayloadString(p, "vulnclass"); vc != "" {
+				extra = " — class: " + vc
+			}
+			reportNodeLine(b, n, text, extra)
+		}
+		b.WriteString("\n")
+	}
+	if len(intents) > 0 {
+		b.WriteString("### Intents\n\n")
+		for _, n := range intents {
+			p := reportPayload(n)
+			extra := ""
+			if lane := reportPayloadString(p, "lane"); lane != "" {
+				extra += " — lane: " + lane
+			}
+			if n.BlockedReason != "" {
+				extra += " — blocked: " + reportClip(n.BlockedReason, 300)
+			}
+			if n.DeleteReason != "" {
+				extra += " — deleted: " + reportClip(n.DeleteReason, 300)
+			}
+			reportNodeLine(b, n, reportPayloadString(p, "summary", "text"), extra)
+		}
+		b.WriteString("\n")
+	}
+	if len(facts) > 0 {
+		b.WriteString("### Facts\n\n")
+		for _, n := range facts {
+			p := reportPayload(n)
+			meta := ""
+			for _, key := range []string{"outcome", "confidence", "source"} {
+				if v := reportPayloadString(p, key); v != "" {
+					meta += " — " + key + ": " + v
+				}
+			}
+			reportNodeLine(b, n, reportPayloadString(p, "summary", "text"), meta)
+			if c := reportPayloadString(p, "checkpoint"); c != "" {
+				fmt.Fprintf(b, "  - Checkpoint: %s\n", reportClip(c, reportContextTextMax))
+			}
+			if r := reportPayloadString(p, "revisit_condition"); r != "" {
+				fmt.Fprintf(b, "  - Revisit condition: %s\n", reportClip(r, reportContextTextMax))
+			}
+			if ev := reportPayloadString(p, "evidence"); ev != "" {
+				fmt.Fprintf(b, "  - Evidence:\n\n%s\n\n", reportFenced(reportClip(ev, reportContextTextMax)))
+			}
+		}
+		b.WriteString("\n")
+	}
+	// Findings are rendered by the existing Findings section immediately after; hints
+	// and digests follow it below so the report keeps the requested order.
+}
+
+func renderHintsAndDigests(b *strings.Builder, nodes []*db.Node) {
+	hints := reportNodesByKind(nodes, db.KindHint)
+	digests := reportNodesByKind(nodes, db.KindDigest)
+	if len(hints) > 0 {
+		b.WriteString("## Hints\n\n")
+		for _, n := range hints {
+			p := reportPayload(n)
+			extra := ""
+			if n.Origin != "" {
+				extra = " — origin: " + n.Origin
+			}
+			reportNodeLine(b, n, reportPayloadString(p, "text", "summary"), extra)
+		}
+		b.WriteString("\n")
+	}
+	if len(digests) > 0 {
+		b.WriteString("## Digests\n\n")
+		for _, n := range digests {
+			p := reportPayload(n)
+			extra := ""
+			if members, ok := p["member_ids"].([]any); ok && len(members) > 0 {
+				extra = fmt.Sprintf(" (%d members)", len(members))
+			}
+			reportNodeLine(b, n, reportPayloadString(p, "body", "summary"), extra)
+		}
+		b.WriteString("\n")
+	}
+}
+
+// Markdown renders the findings deliverable report (summary + findings + coverage).
 func Markdown(in Input) string {
+	return markdown(in, false)
+}
+
+// FullMarkdown renders the complete handoff report: exploration context (start,
+// goals, intents, facts, findings, hints, digests) plus coverage.
+func FullMarkdown(in Input) string {
+	return markdown(in, true)
+}
+
+func markdown(in Input, full bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Penetration Test Report — %s\n\n", nz(in.Title, "Unnamed task"))
 	fmt.Fprintf(&b, "- **Task goal**: %s\n", nz(in.Goal, "(unspecified)"))
@@ -86,6 +286,10 @@ func Markdown(in Input) string {
 		fmt.Fprintf(&b, "%s %d", t, in.AssetCounts[t])
 	}
 	b.WriteString("\n\n")
+
+	if full {
+		renderExplorationContext(&b, in.Nodes)
+	}
 
 	// findings
 	fmt.Fprintf(&b, "## Findings\n\n")
@@ -112,6 +316,10 @@ func Markdown(in Input) string {
 			b.WriteString(staleReportNotice(f.Q.ReportStale()))
 			b.WriteString(detailedReport(f.Q.Report, "**Detailed report:**"))
 		}
+	}
+
+	if full {
+		renderHintsAndDigests(&b, in.Nodes)
 	}
 
 	if c := in.Coverage; c != nil {

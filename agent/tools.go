@@ -1528,6 +1528,31 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		priority = 5
 	}
 	anchors := pidList(it.AssetIDs)
+	// A source task's asset id may be known from its read-only context, but an
+	// intent in THIS task may only anchor on assets this task can access. An
+	// out-of-scope id would otherwise render in the worker prompt and auto-scope
+	// the foreign host into this task (e.g. task B's domain leaking into task A).
+	if t.as != nil && t.taskID > 0 && len(anchors) > 0 {
+		accessible, err := t.as.GetByIDsForTask(t.taskID, anchors)
+		if err != nil {
+			return 0, fmt.Errorf("asset scope check failed: %w", err)
+		}
+		allowed := make(map[int64]bool, len(accessible))
+		for _, a := range accessible {
+			allowed[a.ID] = true
+		}
+		var foreign []int64
+		seenForeign := map[int64]bool{}
+		for _, id := range anchors {
+			if !allowed[id] && !seenForeign[id] {
+				seenForeign[id] = true
+				foreign = append(foreign, id)
+			}
+		}
+		if len(foreign) > 0 {
+			return 0, fmt.Errorf("asset_ids %v are not in this task's scope or directly related tasks; omit foreign asset ids and only anchor on assets returned by list_assets/list_untested_assets for this task", foreign)
+		}
+	}
 	// Asset interception: if the assets bound to an intent hit the system's asset
 	// interception rules, the intent is forbidden from being dispatched.
 	if t.as != nil && len(anchors) > 0 {

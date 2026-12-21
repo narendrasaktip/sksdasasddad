@@ -105,12 +105,22 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	days := atoiDefault(r.URL.Query().Get("days"), 365)
+	hours := atoiDefault(r.URL.Query().Get("hours"), 0)
+	minutes := atoiDefault(r.URL.Query().Get("minutes"), 0)
 	byProfile, err := pg.UsageByProfile()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	daily, err := pg.UsageDaily(days)
+	var daily []db.ProfileDayUsage
+	switch {
+	case minutes > 0:
+		daily, err = pg.UsageMinutes(minutes)
+	case hours > 0:
+		daily, err = pg.UsageHourly(hours)
+	default:
+		daily, err = pg.UsageDaily(days)
+	}
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

@@ -273,7 +273,8 @@ grep -rhoaE '/api/[a-zA-Z0-9_./-]+' js | sort -u
 | Every API redirects to login | Interceptor gate → confirm `neutralize`; nested fields need extended walk logic |
 | Zero WS frames | Subscribes only after user interaction; lengthen `perRouteMs` |
 | Empty response bodies | Real responses exist only with `forward: true` |
-| Chromium missing | Install chromium or set `config.chromium` / `CHROMIUM` |
+| Chromium missing | Use bundled Playwright/Chromium or set `config.chromium` / `CHROMIUM`; do not install `patchright` into the read-only rootfs |
+| `npm install` permission/EROFS | Install into `/workspace/.tools` with `npm install --prefix /workspace/.tools <pkg>` and run with `NODE_PATH=/workspace/.tools/node_modules` |
 | Many mocks but still bounces to login | Hooks too late or missing the `location.href` setter → document-start + preload |
 | Lists all empty | L3 empty arrays are normal; keep clicking tabs/settings/details |
 | Mistaking Redux actions for routes | Filter internal paths containing get/set/change/clear/toggle/upload |
@@ -301,7 +302,7 @@ When the server validates sessions step by step (signed cookies that cannot be f
 3. **Phase 1b**: path anchor window expansion + binding layer → `param_candidates.json` (section J)
 4. Reverse-engineer A1/A2/A3 → write a site-specific `config.json`
 5. **Read and adjust** `runtime_harvest.js` / `preload.js` before executing
-6. `runtimeMode=depth`: `npm install` → run the adjusted harvest script
+6. `runtimeMode=depth`: install deps into the writable worker prefix (never `npm install` in the read-only skill dir): `npm install --prefix /workspace/.tools puppeteer-core` then `NODE_PATH=/workspace/.tools/node_modules node OUTDIR/runtime_harvest.js ...`
 7. `runtimeMode=coverage/both`: inject the adjusted preload at document-start → browser MCP dynamic enumeration + **parameter trigger matrix**
 8. Modules do not render → **section I permission-tree restoration** → patch stubs → rerun
 9. Multi-sample parameter diff + error-driven inference → `params_merged.json`

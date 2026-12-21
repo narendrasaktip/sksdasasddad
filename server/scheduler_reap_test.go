@@ -190,3 +190,52 @@ func TestReapSkipsConversationsWithNoSandbox(t *testing.T) {
 		t.Fatal("reaper stalled: the second tick re-examined the same rows")
 	}
 }
+
+// TestReapAdvancesPastFullEmptyScanWindow pins the real-server starvation case:
+// once the oldest convReapScan rows are all known-empty, the query window must
+// widen past them so newer idle conversations still get reaped.
+func TestReapAdvancesPastFullEmptyScanWindow(t *testing.T) {
+	s, _ := newRetestServer(t)
+	pg := s.m.pg
+
+	total := convReapScan + 2
+	ids := make([]int64, 0, total)
+	for i := 0; i < total; i++ {
+		c, err := pg.CreateConversation("auto", "reap full window", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	t.Cleanup(func() {
+		s.chatMu.Lock()
+		clear(s.chatBusy)
+		s.chatMu.Unlock()
+		for _, id := range ids {
+			_, _ = pg.Exec(`DELETE FROM conversations WHERE id=$1`, id)
+		}
+	})
+	for i, id := range ids {
+		age := 1000 - i
+		if _, err := pg.Exec(`UPDATE conversations SET updated_at = now() - make_interval(years => $2) WHERE id=$1`, id, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cl := &reapClient{missing: map[string]bool{}}
+	for _, id := range ids[:convReapScan] {
+		cl.missing[s.convBusyKey(id)] = true
+	}
+	s.sandboxClient = cl
+	s.sandboxMode = sandbox.ModeRequired
+
+	sc := newScheduler(s)
+	sc.reapIdleConvSandboxes() // records the empty oldest window
+	sc.reapIdleConvSandboxes() // must now reach the two real sandboxes behind it
+
+	for _, id := range ids[convReapScan:] {
+		if !cl.has(s.convBusyKey(id)) {
+			t.Fatalf("conversation %d behind a full empty scan window was not reaped (deleted=%v)", id, cl.deleted)
+		}
+	}
+}

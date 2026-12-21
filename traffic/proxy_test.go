@@ -1,6 +1,12 @@
 package traffic
 
-import "testing"
+import (
+	"bufio"
+	"context"
+	"net"
+	"testing"
+	"time"
+)
 
 func TestValidateProxyURL(t *testing.T) {
 	ok := []string{
@@ -25,6 +31,39 @@ func TestValidateProxyURL(t *testing.T) {
 			t.Errorf("ValidateProxyURL(%q) expected error, got nil", raw)
 		}
 	}
+}
+
+func TestProxyDialerSupportsPoolFailover(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil || line == "\r\n" || line == "\n" {
+				break
+			}
+		}
+		_, _ = conn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+		time.Sleep(100 * time.Millisecond)
+	}()
+	dial, err := ProxyDialer("http://127.0.0.1:1,http://" + ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dial(context.Background(), "tcp", "203.0.113.10:80")
+	if err != nil {
+		t.Fatalf("pool fallback to working proxy failed: %v", err)
+	}
+	_ = conn.Close()
 }
 
 func TestSetUpstreamProxyStoreClear(t *testing.T) {

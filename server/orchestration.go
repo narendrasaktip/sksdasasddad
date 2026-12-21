@@ -43,7 +43,11 @@ func jsonResult(v any) (actool.Result, error) {
 //nolint:unused // used as the hostTools provider in wireAgentAugment
 func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
-	tools = append(tools, s.oastTools()...)
+	// OAST tools only work when the panel has a public callback URL. Hiding them
+	// when unconfigured avoids burning agent turns on an unavoidable error.
+	if s.oastPublicURL() != "" {
+		tools = append(tools, s.oastTools()...)
+	}
 	tools = append(tools, s.egressTool())
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // platform operation tools (create/edit skills/tools/MCP, for Auto)

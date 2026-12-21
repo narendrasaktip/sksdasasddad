@@ -74,6 +74,27 @@ func TestPlanningProgressWaitValidationAndRestart(t *testing.T) {
 		t.Fatal("goal edit must reopen recovery", allowed, err)
 	}
 }
+func TestValidatePlanningWaitAcceptsRunningIntent(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	task, err := d.CreateTask("running prerequisite", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.DeleteTask(task.ID)
+	s := d.Exploration(task.ExplorationID)
+	running, err := s.AddNode(KindIntent, map[string]any{"summary": "running work"}, 0, "running", "fixture", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ValidatePlanningWait(t.Context(), []int64{running}, "depends on running work", time.Now()); err != nil {
+		t.Fatalf("running intent must be a valid wait prerequisite: %v", err)
+	}
+}
+
 func mustPlanningGoal(t *testing.T, d *DB, exp int64) int64 {
 	t.Helper()
 	var id int64

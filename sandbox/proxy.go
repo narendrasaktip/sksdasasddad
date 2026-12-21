@@ -94,7 +94,7 @@ func (p *EgressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	up, addr, err := p.Policy.DialPinned(r.Context(), host, port, "https-connect")
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		upstreamStatus(w, err)
 		return
 	}
 	defer up.Close()
@@ -115,6 +115,22 @@ func (p *EgressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	p.Policy.logDecision(host, port, addr.String(), "https-connect", "allow", n)
 }
 
+// upstreamStatus distinguishes a policy denial (403) from an upstream proxy
+// outage/quota refusal (502/503), so agents do not mistake a vendor proxy quota
+// failure for a target-side 403 or keep retrying inside the same turn.
+func upstreamStatus(w http.ResponseWriter, err error) {
+	if errors.Is(err, outbound.ErrUpstreamQuota) {
+		w.Header().Set("Retry-After", "120")
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if strings.Contains(err.Error(), "upstream proxy") || strings.Contains(err.Error(), "upstream proxies") {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusForbidden)
+}
+
 func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL == nil || r.URL.Host == "" {
 		http.Error(w, "absolute URL required for proxy", http.StatusBadRequest)
@@ -131,7 +147,7 @@ func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	up, addr, err := p.Policy.DialPinned(r.Context(), host, port, "http")
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		upstreamStatus(w, err)
 		return
 	}
 	defer up.Close()

@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
@@ -45,24 +47,128 @@ func withWebSearch(tools []actool.CoreTool, o WebSearchOpts) []actool.CoreTool {
 			alt = d
 		}
 	}
-	return append(tools[:len(tools):len(tools)], retryingSearch{CoreTool: ws, alt: alt})
+	return append(tools[:len(tools):len(tools)], retryingSearch{CoreTool: ws, alt: alt, gate: searchGateFor(o)})
 }
 
 // searchRetryDelays is the backoff between attempts; len+1 is the attempt cap.
 var searchRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second}
 
+const searchRateLimitCooldown = 10 * time.Second
+
+// searchGate serializes calls to one backend across every task/worker in the
+// process and enforces a minimum gap between requests. Parallel intents used to
+// hammer the shared keyless endpoint until it returned 429 for everyone.
+type searchGate struct {
+	sem         chan struct{}
+	mu          sync.Mutex
+	nextAllowed time.Time
+	minInterval time.Duration
+}
+
+func newSearchGate(minInterval time.Duration) *searchGate {
+	return &searchGate{sem: make(chan struct{}, 1), minInterval: minInterval}
+}
+
+func (g *searchGate) acquire(ctx context.Context) (func(), error) {
+	select {
+	case g.sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	for {
+		g.mu.Lock()
+		now := time.Now()
+		start := g.nextAllowed
+		if start.Before(now) {
+			start = now
+		}
+		g.nextAllowed = start.Add(g.minInterval)
+		g.mu.Unlock()
+		wait := time.Until(start)
+		if wait <= 0 {
+			return func() { <-g.sem }, nil
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+			return func() { <-g.sem }, nil
+		case <-ctx.Done():
+			timer.Stop()
+			<-g.sem
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (g *searchGate) penalize(d time.Duration) {
+	if g == nil || d <= 0 {
+		return
+	}
+	g.mu.Lock()
+	t := time.Now().Add(d)
+	if t.After(g.nextAllowed) {
+		g.nextAllowed = t
+	}
+	g.mu.Unlock()
+}
+
+var searchGates sync.Map // backend/key-class -> *searchGate
+
+func searchGateFor(o WebSearchOpts) *searchGate {
+	key := strings.TrimSpace(o.Backend) + "|keyless"
+	switch o.Backend {
+	case "brave-free":
+		if strings.TrimSpace(o.BraveKey) != "" {
+			key = o.Backend + "|keyed"
+		}
+	case "tavily":
+		if strings.TrimSpace(o.TavilyKey) != "" {
+			key = o.Backend + "|keyed"
+		}
+	case "keenable":
+		if strings.TrimSpace(o.KeenableKey) != "" {
+			key = o.Backend + "|keyed"
+		}
+	}
+	if v, ok := searchGates.Load(key); ok {
+		return v.(*searchGate)
+	}
+	interval := 2 * time.Second
+	if strings.HasSuffix(key, "|keyed") {
+		interval = 500 * time.Millisecond
+	}
+	actual, _ := searchGates.LoadOrStore(key, newSearchGate(interval))
+	return actual.(*searchGate)
+}
+
 // retryingSearch retries the primary tool, and switches to alt (the direct twin)
 // once the primary has failed for a reason the transport can explain.
 type retryingSearch struct {
 	actool.CoreTool
-	alt actool.CoreTool
+	alt  actool.CoreTool
+	gate *searchGate
 }
 
 func (r retryingSearch) Call(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
-	res, err := r.CoreTool.Call(ctx, in, tc)
-	for _, d := range searchRetryDelays {
+	call := func() (actool.Result, error) {
+		release := func() {}
+		if r.gate != nil {
+			var err error
+			release, err = r.gate.acquire(ctx)
+			if err != nil {
+				return actool.Errorf(fmt.Sprintf("web search cancelled while waiting for rate limit: %v", err)), nil
+			}
+		}
+		defer release()
+		return r.CoreTool.Call(ctx, in, tc)
+	}
+	res, err := call()
+	for attempt, d := range searchRetryDelays {
 		if !searchRetryable(ctx, res, err) {
 			return res, err
+		}
+		if searchRateLimited(res, err) && r.gate != nil {
+			r.gate.penalize(searchRateLimitCooldown * time.Duration(attempt+1))
 		}
 		select {
 		case <-ctx.Done():
@@ -73,9 +179,25 @@ func (r retryingSearch) Call(ctx context.Context, in json.RawMessage, tc *actool
 			// One attempt on the other path, then keep whichever is in hand.
 			r.CoreTool, r.alt = r.alt, nil
 		}
-		res, err = r.CoreTool.Call(ctx, in, tc)
+		res, err = call()
 	}
 	return res, err
+}
+
+func searchErrorText(res actool.Result, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if res.IsError {
+		return res.Flatten()
+	}
+	return ""
+}
+
+func searchRateLimited(res actool.Result, err error) bool {
+	s := strings.ToLower(searchErrorText(res, err))
+	return strings.Contains(s, "rate-limiting") || strings.Contains(s, "too many requests") ||
+		strings.Contains(s, "http 429") || strings.Contains(s, "status 429")
 }
 
 // searchRetryable reports whether the call failed for a reason a later attempt
@@ -92,7 +214,7 @@ func searchRetryable(ctx context.Context, res actool.Result, err error) bool {
 	if !res.IsError {
 		return false
 	}
-	s := res.Flatten()
-	return strings.Contains(s, "rate-limiting") || strings.Contains(s, "HTTP 429") ||
-		strings.Contains(s, "context deadline exceeded") || strings.Contains(s, "proxyconnect")
+	s := strings.ToLower(res.Flatten())
+	return searchRateLimited(res, err) || strings.Contains(s, "context deadline exceeded") ||
+		strings.Contains(s, "proxyconnect")
 }

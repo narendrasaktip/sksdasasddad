@@ -19,12 +19,12 @@ func (t *ToolSet) recordCoverage() actool.CoreTool {
 		"record_coverage",
 		"Record what you examined on a surface for one risk class (use the goal's vulnclass as risk_area when it applies), including negative results, so an absent finding is never read as a clean target.",
 		obj(map[string]any{
-			"surface":            str("what was examined: a URL, endpoint, parameter, host or feature"),
-			"risk_area":          str("risk class, e.g. sqli, xss, idor"),
+			"surface":            str("what was examined: a URL, endpoint, parameter, host or feature (max 200 chars)"),
+			"risk_area":          str("risk class, e.g. sqli, xss, idor (max 64 chars)"),
 			"outcome":            map[string]any{"type": "string", "enum": []string{db.OutcomeReported, db.OutcomeNoIssueFound, db.OutcomeRuledOut, db.OutcomeNotApplicable, db.OutcomeNeedsFollowUp}, "description": "result for this surface and risk class"},
-			"evidence":           str("required for no_issue_found: a fact id, intent id or traffic id that shows the test"),
-			"reason":             str("required for ruled_out and not_applicable: why"),
-			"discovery_artifact": map[string]any{"type": "object", "description": "required when declaring a route space exhausted: {wordlist_run:{wordlist,entries_tested,discovered}, nested_paths:[...], parameters_tested:[...], method_matrix:[...], static_docs_js_reviewed:[...]}"},
+			"evidence":           str("required for no_issue_found: a fact id, intent id or traffic id that shows the test (max 500 chars)"),
+			"reason":             str("required for ruled_out and not_applicable: why (max 500 chars)"),
+			"discovery_artifact": map[string]any{"type": "object", "description": "required when declaring a route space exhausted. Exact shape: {wordlist_run:{wordlist:'/app/skills/api-recon/wordlists/api.txt', entries_tested:50, discovered:['/path']}, nested_paths:['/a/b'], parameters_tested:['q'], method_matrix:['GET','POST'], static_docs_js_reviewed:['/docs','/app.js']}. wordlist must be non-empty, entries_tested >= 50, and all five lists must be non-empty."},
 		}, "surface", "risk_area", "outcome"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.coverageDisabled {

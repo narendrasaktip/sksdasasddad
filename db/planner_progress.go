@@ -224,6 +224,10 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 			return time.Time{}, fmt.Errorf("invalid prerequisite metadata for %d", id)
 		}
 		switch {
+		case kind == KindIntent && state == "running":
+			// Waiting on currently running work is legitimate: worker completion
+			// wakes the planner before this fallback timer. Rejecting it was the
+			// largest report_planning_wait failure mode in production logs.
 		case kind == KindIntent && state == "paused":
 			// A human/work-control pause may not be bypassed by a duplicate.
 		case kind == KindIntent && state == "blocked" && strings.TrimSpace(blocked) != "":
@@ -252,7 +256,7 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 			// been valid, so the model can pick a working prerequisite on its
 			// next call instead of re-sending the same dead IDs (which was the
 			// dominant report_planning_wait failure mode in the logs).
-			return time.Time{}, fmt.Errorf("node %d is not a valid prerequisite (kind=%s state=%s). Valid: same-task intents in state paused, or blocked with blocked_reason, or open with a future not_before; confirmed facts with outcome=blocked + revisit_condition + evidence. %s", id, kind, state, s.waitCandidateHint(ctx, now))
+			return time.Time{}, fmt.Errorf("node %d is not a valid prerequisite (kind=%s state=%s). Valid: same-task intents in state running/paused, blocked with blocked_reason, or open with a future not_before; confirmed facts with outcome=blocked + revisit_condition + evidence. %s", id, kind, state, s.waitCandidateHint(ctx, now))
 		}
 	}
 	return next, nil
@@ -262,7 +266,7 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 // rejected report_planning_wait can steer the model toward IDs that will pass.
 func (s *ExplorationStore) waitCandidateHint(ctx context.Context, now time.Time) string {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, state FROM exploration_nodes WHERE exploration_id=$1
-		AND ((kind=$2 AND state IN ('paused','blocked') AND COALESCE(blocked_reason,'') != '')
+		AND ((kind=$2 AND (state='running' OR (state IN ('paused','blocked') AND COALESCE(blocked_reason,'') != '')))
 		  OR (kind=$3 AND state='confirmed'))
 		ORDER BY id DESC LIMIT 8`, s.expID, KindIntent, KindFact)
 	if err != nil {

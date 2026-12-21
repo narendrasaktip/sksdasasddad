@@ -97,12 +97,22 @@ func (sc *Scheduler) reapIdleConvSandboxes() {
 	if sc.s.sandboxClient == nil || sc.s.sandboxMode != sandbox.ModeRequired {
 		return
 	}
-	ids, err := sc.pg.IdleConversationIDs(time.Now().Add(-convSandboxIdle), convReapScan)
+	now := time.Now()
+	for id, at := range sc.gone {
+		if now.Sub(at) >= convGoneTTL {
+			delete(sc.gone, id)
+		}
+	}
+	// Known-empty conversations still occupy the oldest rows in the scan window.
+	// Widen the window by the remembered set so the reaper can reach rows behind
+	// them; otherwise >convReapScan empty rows pin the window forever and every
+	// live sandbox behind them leaks (the task-network address-pool failure).
+	scanLimit := convReapScan + len(sc.gone)
+	ids, err := sc.pg.IdleConversationIDs(time.Now().Add(-convSandboxIdle), scanLimit)
 	if err != nil {
 		log.Printf("scheduler: list idle conversations: %v", err)
 		return
 	}
-	now := time.Now()
 	reaped := 0
 	for _, id := range ids {
 		if reaped >= convReapBatch {

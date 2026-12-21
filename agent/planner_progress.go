@@ -77,7 +77,7 @@ func (p *planningProvider) Stream(ctx context.Context, req llm.CompletionRequest
 }
 
 func (t *ToolSet) reportPlanningWait() actool.CoreTool {
-	return t.writeExpTool("report_planning_wait", "When no ready or running work remains, report why ALL remaining useful steps depend on specific existing prerequisites. Cite same-task delayed/paused/blocked intents, or confirmed blocked facts with evidence and revisit_condition. This records a wait only, never goal completion; ordinary prose is insufficient.", obj(map[string]any{
+	return t.writeExpTool("report_planning_wait", "When no ready work remains, report why ALL remaining useful steps depend on specific existing prerequisites. Cite same-task running/paused/delayed/blocked intents, or confirmed blocked facts with evidence and revisit_condition. This records a wait only, never goal completion; ordinary prose is insufficient.", obj(map[string]any{
 		"prerequisite_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "minItems": 1, "maxItems": 32},
 		"reason":           str("Explain which unmet goal needs each cited prerequisite and why no independent authorized step can run now."),
 	}, "prerequisite_ids", "reason"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {

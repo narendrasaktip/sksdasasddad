@@ -23,6 +23,10 @@ pip3 install --break-system-packages --target /workspace/.pylibs <pkg>
 
 # Node package (npm_config_prefix=/workspace/.tools → bin on PATH)
 npm install -g <pkg>
+# If -g reports permission denied, pin the writable prefix explicitly:
+npm install --prefix /workspace/.tools <pkg>
+export PATH="/workspace/.tools/node_modules/.bin:/workspace/.tools/bin:$PATH"
+export NODE_PATH="/workspace/.tools/node_modules${NODE_PATH:+:$NODE_PATH}"
 
 # Static binary
 curl -sL <url> -o /workspace/.tools/bin/<name> && chmod +x /workspace/.tools/bin/<name>
@@ -32,6 +36,7 @@ cd /tmp && apt-get download <pkg> && dpkg -x <pkg>*.deb /workspace/.tools
 ```
 
 - `apt-get install`, `pip install` without `--target`, writing `/usr` or `/tmp/<bin>` → fail (EROFS / noexec). Never install into `/tmp`.
+- For browser automation use bundled Playwright/Chromium or the shared browser; do not install `patchright` into the read-only rootfs.
 - Install downloads go through the task egress proxy/allowlist; if PyPI/npm/GitHub is not in scope the download fails — that is an environmental block (ask_operator, one command), not a reason to retry 10 times.
 - After installing, run `<tool> --version` / `-h` and record it; if a flag is unknown, `-h` once before guessing.
 - A custom tool registered from a worker/planner writes its script under the server data dir; the script runs with the executor's rights inside the task workspace, so it must not assume root or paste raw secrets into the command line.

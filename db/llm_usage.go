@@ -206,6 +206,70 @@ type ProfileDayUsage struct {
 	CacheReadTokens int    `json:"cache_read_tokens"`
 }
 
+// UsageMinutes returns per-(profile, minute) token buckets for the past `minutes`
+// minutes (UTC bucket key `YYYY-MM-DD HH:MM`) for the dashboard's sub-hour view.
+func (d *DB) UsageMinutes(minutes int) ([]ProfileDayUsage, error) {
+	if minutes <= 0 {
+		minutes = 60
+	}
+	if minutes > 24*60 {
+		minutes = 24 * 60
+	}
+	rows, err := d.Query(`
+SELECT COALESCE(profile_name,'') AS profile_name,
+       to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS bucket,
+       COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cache_read),0)
+FROM llm_usage
+WHERE ts >= now() - ($1 * interval '1 minute')
+GROUP BY profile_name, bucket
+ORDER BY bucket`, minutes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ProfileDayUsage{}
+	for rows.Next() {
+		var p ProfileDayUsage
+		if err := rows.Scan(&p.ProfileName, &p.Date, &p.InputTokens, &p.OutputTokens, &p.CacheReadTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// UsageHourly returns per-(profile, hour) token buckets for the past `hours`
+// hours (UTC bucket key `YYYY-MM-DD HH:00`) for the dashboard's short-range view.
+func (d *DB) UsageHourly(hours int) ([]ProfileDayUsage, error) {
+	if hours <= 0 {
+		hours = 24
+	}
+	if hours > 24*7 {
+		hours = 24 * 7
+	}
+	rows, err := d.Query(`
+SELECT COALESCE(profile_name,'') AS profile_name,
+       to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:00') AS bucket,
+       COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cache_read),0)
+FROM llm_usage
+WHERE ts >= now() - ($1 * interval '1 hour')
+GROUP BY profile_name, bucket
+ORDER BY bucket`, hours)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ProfileDayUsage{}
+	for rows.Next() {
+		var p ProfileDayUsage
+		if err := rows.Scan(&p.ProfileName, &p.Date, &p.InputTokens, &p.OutputTokens, &p.CacheReadTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // UsageDaily returns per-(profile, day) token buckets for the past `days` days
 // (default 365 when days<=0), so the dashboard can slice by profile + range.
 func (d *DB) UsageDaily(days int) ([]ProfileDayUsage, error) {

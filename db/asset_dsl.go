@@ -726,3 +726,45 @@ func (s *AssetStore) GetByIDsInScope(taskID int64, ids []int64) ([]*Asset, error
 	}
 	return assets, nil
 }
+
+// GetByIDsForTask is GetByIDs restricted to assets the task can access: in its
+// (or a direct source task's) approved scope, or owned by the task / a direct
+// source via task_ids. It is the safe read path for intent asset_ids so a
+// stale or foreign id from another task cannot enter this task's worker prompt
+// or auto-scope. taskID<=0 keeps the legacy global fallback.
+func (s *AssetStore) GetByIDsForTask(taskID int64, ids []int64) ([]*Asset, error) {
+	if taskID <= 0 {
+		return s.GetByIDs(ids)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, taskID) // $1 reserved for scopeTargetCTE/context_tasks
+	placeholders := make([]string, len(ids))
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+2)
+		args = append(args, id)
+	}
+	q := `WITH ` + scopeTargetCTE + `,
+allowed AS (
+  SELECT id FROM target
+  UNION
+  SELECT a.id FROM assets a JOIN context_tasks ctx ON ctx.task_id=ANY(a.task_ids)
+) ` + assetSelectCols +
+		" WHERE id IN (" + strings.Join(placeholders, ",") + ")" +
+		" AND id IN (SELECT id FROM allowed) ORDER BY last_seen DESC, id DESC"
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	assets, err := scanAssets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.hydrateTaskAssetSources(taskID, assets); err != nil {
+		return nil, err
+	}
+	return assets, nil
+}

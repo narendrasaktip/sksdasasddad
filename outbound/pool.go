@@ -27,16 +27,35 @@ import (
 // FailCooldown is how long a failed upstream is skipped.
 const FailCooldown = 60 * time.Second
 
+// ErrUpstreamQuota marks an upstream proxy refusing CONNECT because its
+// bandwidth/request quota is exhausted (HTTP 429 / Proxy-Status quota).
+var ErrUpstreamQuota = errors.New("upstream proxy quota exceeded")
+
+type quotaError struct {
+	status     string
+	retryAfter time.Duration
+}
+
+func (e *quotaError) Error() string {
+	msg := "upstream proxy rate limited: " + e.status
+	if e.retryAfter > 0 {
+		msg += fmt.Sprintf(" (retry after %s)", e.retryAfter)
+	}
+	return msg
+}
+func (e *quotaError) Unwrap() error { return ErrUpstreamQuota }
+
 // Pool is a concurrency-safe rotating upstream list. It is safe to share across
 // goroutines; only the index and cooldowns mutate.
 type Pool struct {
-	mu        sync.Mutex
-	urls      []*url.URL
-	next      int
-	sticky    time.Duration
-	stickyTil time.Time
-	failUntil map[string]time.Time
-	dialer    *net.Dialer
+	mu         sync.Mutex
+	urls       []*url.URL
+	next       int
+	sticky     time.Duration
+	stickyTil  time.Time
+	failUntil  map[string]time.Time
+	quotaUntil time.Time
+	dialer     *net.Dialer
 }
 
 // Parse splits a proxy list (comma or newline separated) and validates every
@@ -163,15 +182,51 @@ func (p *Pool) Dial(ctx context.Context, network, addr string) (net.Conn, error)
 	if p == nil || len(p.urls) == 0 {
 		return p.dialer.DialContext(ctx, network, addr)
 	}
+	p.mu.Lock()
+	if until := p.quotaUntil; time.Now().Before(until) {
+		retry := time.Until(until)
+		p.mu.Unlock()
+		return nil, &quotaError{status: "pool quota cooldown", retryAfter: retry}
+	}
+	p.mu.Unlock()
+
 	var lastErr error
+	quotaHits := 0
 	for i := 0; i < len(p.urls); i++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		u := p.Next()
 		conn, err := p.dialOne(ctx, u, addr)
 		if err == nil {
+			p.mu.Lock()
+			p.quotaUntil = time.Time{} // a successful upstream clears the pool breaker
+			p.mu.Unlock()
 			return conn, nil
 		}
 		lastErr = err
 		p.markFailed(u)
+		var qe *quotaError
+		if errors.As(err, &qe) {
+			quotaHits++
+			// All endpoints of a vendor pool share the same quota in practice.
+			// After a few consecutive quota refusals, stop trying all 100 and
+			// fail fast until Retry-After, so every worker request does not
+			// burn 100 handshakes and time out.
+			if quotaHits >= 3 {
+				retry := qe.retryAfter
+				if retry <= 0 {
+					retry = 120 * time.Second
+				}
+				if retry > 10*time.Minute {
+					retry = 10 * time.Minute
+				}
+				p.mu.Lock()
+				p.quotaUntil = time.Now().Add(retry)
+				p.mu.Unlock()
+				return nil, fmt.Errorf("upstream proxy pool paused for %s: %w", retry, err)
+			}
+		}
 	}
 	return nil, fmt.Errorf("all upstream proxies failed: %w", lastErr)
 }
@@ -200,16 +255,25 @@ func (p *Pool) dialOne(ctx context.Context, u *url.URL, addr string) (net.Conn, 
 			_ = conn.Close()
 		}
 	}()
+	// Bound the CONNECT/SOCKS handshake too: a proxy that accepts TCP but never
+	// answers must not hang a worker until the caller's whole budget expires.
+	handshakeDeadline := time.Now().Add(10 * time.Second)
+	if d, has := ctx.Deadline(); has && d.Before(handshakeDeadline) {
+		handshakeDeadline = d
+	}
+	_ = conn.SetDeadline(handshakeDeadline)
 	if u.Scheme == "socks5" {
 		if err := socks5Handshake(conn, u, addr); err != nil {
 			return nil, err
 		}
+		_ = conn.SetDeadline(time.Time{})
 		ok = true
 		return conn, nil
 	}
 	if err := httpConnect(conn, u, addr); err != nil {
 		return nil, err
 	}
+	_ = conn.SetDeadline(time.Time{})
 	ok = true
 	return conn, nil
 }
@@ -245,7 +309,28 @@ func httpConnect(conn net.Conn, u *url.URL, addr string) error {
 		return err
 	}
 	if !strings.Contains(resp, " 200 ") {
-		return fmt.Errorf("proxy CONNECT refused: %s", strings.TrimSpace(resp))
+		status := strings.TrimSpace(resp)
+		quota := strings.Contains(status, " 429 ")
+		var retryAfter time.Duration
+		for {
+			line, rerr := br.ReadString('\n')
+			if rerr != nil || line == "\r\n" || line == "\n" {
+				break
+			}
+			lower := strings.ToLower(line)
+			if strings.Contains(lower, "bandwidth quota exceeded") || strings.Contains(lower, "quota exceeded") {
+				quota = true
+			}
+			if strings.HasPrefix(lower, "retry-after:") {
+				if secs, perr := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(lower, "retry-after:"))); perr == nil && secs > 0 {
+					retryAfter = time.Duration(secs) * time.Second
+				}
+			}
+		}
+		if quota {
+			return &quotaError{status: status, retryAfter: retryAfter}
+		}
+		return fmt.Errorf("proxy CONNECT refused: %s", status)
 	}
 	for {
 		line, err := br.ReadString('\n')

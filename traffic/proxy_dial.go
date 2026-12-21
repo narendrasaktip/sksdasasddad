@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
+	"github.com/Autumn-27/artex/outbound"
 	xproxy "golang.org/x/net/proxy"
 )
 
@@ -23,6 +25,16 @@ type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 // address here; HTTP proxies therefore receive CONNECT for that pinned address
 // instead of resolving the target name themselves.
 func ProxyDialer(raw string) (DialFunc, error) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+	if len(parts) > 1 {
+		pool, err := outbound.New(raw, 0)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return pool.Dial(ctx, network, addr)
+		}, nil
+	}
 	u, err := ValidateProxyURL(raw)
 	if err != nil {
 		return nil, err

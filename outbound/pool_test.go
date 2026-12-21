@@ -3,10 +3,12 @@ package outbound
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -154,6 +156,55 @@ func connectProxy(t *testing.T, honest bool) net.Listener {
 }
 
 var _ = http.MethodConnect
+
+func TestDialFailsFastOnSharedQuota429(t *testing.T) {
+	var connections atomic.Int64
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				for {
+					line, err := br.ReadString('\n')
+					if err != nil || line == "\r\n" || line == "\n" {
+						break
+					}
+				}
+				_, _ = io.WriteString(c, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\nProxy-Status: proxy; error=http_request_denied; details=\"bandwidth quota exceeded\"\r\n\r\n")
+			}(c)
+		}
+	}()
+	raw := strings.TrimSuffix(strings.Repeat("http://"+ln.Addr().String()+",", 5), ",")
+	p, err := New(raw, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Dial(context.Background(), "tcp", "example.com:443")
+	if !errors.Is(err, ErrUpstreamQuota) {
+		t.Fatalf("first Dial error = %v, want ErrUpstreamQuota", err)
+	}
+	firstAttempts := connections.Load()
+	if firstAttempts < 1 || firstAttempts > 3 {
+		t.Fatalf("quota breaker did not fail fast: %d proxy attempts", firstAttempts)
+	}
+	_, err = p.Dial(context.Background(), "tcp", "example.com:443")
+	if !errors.Is(err, ErrUpstreamQuota) {
+		t.Fatalf("second Dial error = %v, want ErrUpstreamQuota cooldown", err)
+	}
+	if got := connections.Load(); got != firstAttempts {
+		t.Fatalf("cooldown still dialed upstream: %d -> %d", firstAttempts, got)
+	}
+}
 
 func TestRotateAdvancesAndRestartsSticky(t *testing.T) {
 	p, err := New("http://a:1,http://b:2", time.Minute)

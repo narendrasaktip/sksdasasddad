@@ -40,31 +40,35 @@ const compactionSplitChunkSize = 24
 
 // Compactor performs background cold-node compaction for many explorations.
 type Compactor struct {
-	prov     llm.Provider
-	model    string
-	params   coldParams
-	n, m     int           // minor / major thresholds (§7 N=20, M=8)
-	cooldown time.Duration // min gap between compactions per task (§7 60s)
-	maxDur   time.Duration // hard cap on one background compaction
+	prov         llm.Provider
+	model        string
+	params       coldParams
+	n, m         int           // minor / major thresholds (§7 N=20, M=8)
+	cooldown     time.Duration // min gap between compactions per task (§7 60s)
+	failCooldown time.Duration // backoff after an LLM/deadline failure so one slow task cannot hog the model
+	maxDur       time.Duration // hard cap on one background compaction
 
-	mu      sync.Mutex
-	running map[int64]bool
-	lastRun map[int64]time.Time
+	mu        sync.Mutex
+	running   map[int64]bool
+	lastRun   map[int64]time.Time
+	failUntil map[int64]time.Time
 }
 
 // NewCompactor builds a compactor. prov/model are used for the §4 body LLM call
 // (same model the agent runs on, per §4). A nil Compactor is a safe no-op.
 func NewCompactor(prov llm.Provider, model string) *Compactor {
 	return &Compactor{
-		prov:     prov,
-		model:    model,
-		params:   defaultColdParams(),
-		n:        20,
-		m:        8,
-		cooldown: 60 * time.Second,
-		maxDur:   5 * time.Minute,
-		running:  map[int64]bool{},
-		lastRun:  map[int64]time.Time{},
+		prov:         prov,
+		model:        model,
+		params:       defaultColdParams(),
+		n:            20,
+		m:            8,
+		cooldown:     60 * time.Second,
+		failCooldown: 10 * time.Minute,
+		maxDur:       5 * time.Minute,
+		running:      map[int64]bool{},
+		lastRun:      map[int64]time.Time{},
+		failUntil:    map[int64]time.Time{},
 	}
 }
 
@@ -90,7 +94,8 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 		return // already running, or within cooldown — the derived state is eventually consistent; compress next round
 	}
 	go func() {
-		defer c.finish(ts.ID())
+		failed := false
+		defer func() { c.finish(ts.ID(), failed) }()
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.maxDur)
 		defer cancel()
 		// Compression is a bare provider call (compress calls prov.Complete directly) and
@@ -102,9 +107,9 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 		// this call's tokens back to that exploration (previously unrecordable).
 		bg = transcript.WithSessionID(bg, fmt.Sprintf("exp%d-compactor", ts.ID()))
 		if needMajor {
-			c.major(bg, ts)
+			failed = c.major(bg, ts)
 		} else {
-			c.minor(bg, ts)
+			failed = c.minor(bg, ts)
 		}
 	}()
 	_ = round
@@ -154,26 +159,26 @@ func (c *Compactor) maintain(ts *db.ExplorationStore) (round int64, uncompressed
 
 // minor folds the not-yet-covered eligible-cold set into new digest segments
 // (tiered append, §5). Existing digests are untouched.
-func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
+func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) bool {
 	round, err := ts.RoundNo()
 	if err != nil {
-		return
+		return false
 	}
 	g, nodeByID, err := loadColdGraph(ts)
 	if err != nil {
-		return
+		return false
 	}
 	stamps, err := ts.ColdStamps()
 	if err != nil {
-		return
+		return false
 	}
 	cvers, err := ts.ContentVersions()
 	if err != nil {
-		return
+		return false
 	}
 	covered, err := ts.CoveredMembers()
 	if err != nil {
-		return
+		return false
 	}
 	hot := g.hotSet()
 	elig := g.eligibleCold(g.structuralCold(hot), stamps, round, c.params)
@@ -185,15 +190,24 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 	}
 	blocks := g.group(uncompressed, c.params)
 	if len(blocks) == 0 {
-		return // this batch has no ≥2 connected/shared-parent block — nothing to fold (§7)
+		return false // this batch has no ≥2 connected/shared-parent block — nothing to fold (§7)
 	}
+	failed := false
 	for _, b := range blocks {
-		c.foldBlock(ctx, ts, g, b, nodeByID, cvers, c.generationFor(b, nil))
+		if ctx.Err() != nil {
+			return true // background compaction deadline: leave the rest for the next round
+		}
+		if c.foldBlock(ctx, ts, g, b, nodeByID, cvers, c.generationFor(b, nil)) {
+			failed = true
+		}
 	}
 	// A minor may have pushed the segment count over M → merge in the same run.
 	if ad, e := ts.ActiveDigests(); e == nil && len(ad) >= c.m {
-		c.major(ctx, ts)
+		if c.major(ctx, ts) {
+			failed = true
+		}
 	}
+	return failed
 }
 
 // major re-derives the whole grouping from source over ALL eligible-cold nodes
@@ -201,26 +215,26 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 // unchanged blocks keep their digest (no LLM), stale digests are superseded, and
 // new/changed blocks are compressed afresh. This is where tiered fragments of one
 // direction merge and where "later became connected" blocks unify (§5.2).
-func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
+func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) bool {
 	round, err := ts.RoundNo()
 	if err != nil {
-		return
+		return false
 	}
 	g, nodeByID, err := loadColdGraph(ts)
 	if err != nil {
-		return
+		return false
 	}
 	stamps, err := ts.ColdStamps()
 	if err != nil {
-		return
+		return false
 	}
 	cvers, err := ts.ContentVersions()
 	if err != nil {
-		return
+		return false
 	}
 	active, err := ts.ActiveDigests()
 	if err != nil {
-		return
+		return false
 	}
 	hot := g.hotSet()
 	elig := g.eligibleCold(g.structuralCold(hot), stamps, round, c.params)
@@ -253,18 +267,28 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 	if err := ts.SupersedeDigests(stale); err != nil {
 		slog.Warn("[compaction] supersede failed", "exp", ts.ID(), "err", err)
 	}
+	failed := false
 	for _, b := range toCreate {
-		c.foldBlock(ctx, ts, g, b, nodeByID, cvers, c.generationFor(b, active))
+		if ctx.Err() != nil {
+			return true // background compaction deadline: leave the rest for the next round
+		}
+		if c.foldBlock(ctx, ts, g, b, nodeByID, cvers, c.generationFor(b, active)) {
+			failed = true
+		}
 	}
+	return failed
 }
 
 // foldBlock compresses one block and writes its digest — with a commit-time
 // liveness recheck (§ concurrency): between grouping and write the graph may have
 // changed, so any member that has since gone hot (revived) is dropped from the
 // covers set. If the block dissolves below K it is skipped.
-func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) {
+func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) bool {
 	body, err := c.compress(ctx, g, b, nodeByID)
 	if err != nil {
+		if ctx.Err() != nil {
+			return true // deadline/cancel: splitting on an expired ctx just fails again
+		}
 		// A large block that the model can't compress whole (empty body,
 		// truncated tool result) is split in half and retried once: the
 		// per-block cost of failure was 100+ wasted major runs in the logs.
@@ -273,17 +297,20 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 		if len(b.Members) > compactionSplitChunkSize {
 			slog.Warn("[compaction] compress failed, splitting block", "exp", ts.ID(), "block", b.Members, "err", err)
 			mid := len(b.Members) / 2
-			c.foldBlock(ctx, ts, g, block{Members: b.Members[:mid], Anchors: b.Anchors}, nodeByID, cvers, generation)
-			c.foldBlock(ctx, ts, g, block{Members: b.Members[mid:], Anchors: b.Anchors}, nodeByID, cvers, generation)
-			return
+			f1 := c.foldBlock(ctx, ts, g, block{Members: b.Members[:mid], Anchors: b.Anchors}, nodeByID, cvers, generation)
+			if ctx.Err() != nil {
+				return true
+			}
+			f2 := c.foldBlock(ctx, ts, g, block{Members: b.Members[mid:], Anchors: b.Anchors}, nodeByID, cvers, generation)
+			return f1 || f2
 		}
 		slog.Warn("[compaction] compress failed", "exp", ts.ID(), "block", b.Members, "err", err)
-		return
+		return true
 	}
 	// Re-read fresh state and drop any member that revived while we compressed.
 	fresh, _, err := loadColdGraph(ts)
 	if err != nil {
-		return
+		return true
 	}
 	freshHot := fresh.hotSet()
 	members := make([]int64, 0, len(b.Members))
@@ -293,13 +320,15 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 		}
 	}
 	if len(members) < c.params.K {
-		return // block revived out from under us — leave those nodes hot, don't fold
+		return false // block revived out from under us — leave those nodes hot, don't fold
 	}
 	final := block{Members: members, Anchors: b.Anchors}
 	payload := digestPayload(body, final, nodeByID, generation, blockSignature(final, cvers))
 	if _, err := ts.AddDigest(payload, members); err != nil {
 		slog.Warn("[compaction] add digest failed", "exp", ts.ID(), "err", err)
+		return true
 	}
+	return false
 }
 
 // generationFor computes a digest's re-digestion generation (§1): 1 for a fresh fold; for a major
@@ -335,6 +364,9 @@ func (c *Compactor) tryStart(expID int64) bool {
 	if c.running[expID] {
 		return false
 	}
+	if until, ok := c.failUntil[expID]; ok && time.Now().Before(until) {
+		return false
+	}
 	if t, ok := c.lastRun[expID]; ok && time.Since(t) < c.cooldown {
 		return false
 	}
@@ -342,11 +374,17 @@ func (c *Compactor) tryStart(expID int64) bool {
 	return true
 }
 
-func (c *Compactor) finish(expID int64) {
+func (c *Compactor) finish(expID int64, failed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.running[expID] = false
-	c.lastRun[expID] = time.Now()
+	now := time.Now()
+	c.lastRun[expID] = now
+	if failed {
+		c.failUntil[expID] = now.Add(c.failCooldown)
+	} else {
+		delete(c.failUntil, expID)
+	}
 }
 
 // --- helpers: db ↔ coldgraph ---

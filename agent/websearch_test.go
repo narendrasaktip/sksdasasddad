@@ -89,6 +89,41 @@ func TestRetryingSearch(t *testing.T) {
 	}
 }
 
+func TestRetryingSearchRetriesKeenableTooManyRequests(t *testing.T) {
+	old := searchRetryDelays
+	searchRetryDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	defer func() { searchRetryDelays = old }()
+
+	rateLimited := actool.Errorf(`Error searching web via keenable: Post "https://api.keenable.ai/v1/search/public": Too Many Requests`)
+	ok := actool.Text("results")
+	f := &fakeSearch{results: []actool.Result{rateLimited, ok}}
+	res, err := retryingSearch{CoreTool: f}.Call(context.Background(), json.RawMessage(`{"query":"x"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.calls != 2 || res.IsError {
+		t.Fatalf("calls=%d res_error=%v, want retry on Too Many Requests", f.calls, res.IsError)
+	}
+}
+
+func TestSearchGateEnforcesMinimumGap(t *testing.T) {
+	gate := newSearchGate(20 * time.Millisecond)
+	rel1, err := gate.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel1()
+	start := time.Now()
+	rel2, err := gate.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel2()
+	if elapsed := time.Since(start); elapsed < 15*time.Millisecond {
+		t.Fatalf("second acquire after %v, want >= min interval", elapsed)
+	}
+}
+
 func TestWithWebSearchDisabled(t *testing.T) {
 	if got := withWebSearch(nil, WebSearchOpts{}); len(got) != 0 {
 		t.Errorf("disabled backend added %d tools", len(got))

@@ -348,10 +348,19 @@ If global `playwright-cli` command is not available, try a local version via `np
 npx --no-install playwright --version
 ```
 
-When local version is available, use `npx playwright cli` in all commands. Otherwise, install `playwright-cli` as a global command at the version ARTEX ships (upgrade deliberately, after reviewing the release):
+When local version is available, use `npx playwright cli` in all commands. Otherwise, install `playwright-cli` at the version ARTEX ships (upgrade deliberately, after reviewing the release). In the task worker sandbox, prefer the bundled Playwright/Chromium or the shared browser MCP; do **not** try to install `patchright` or run a bare `npm install -g` into the read-only rootfs (it fails with permission/EROFS):
 
 ```bash
-npm install -g @playwright/cli@0.1.22
+# worker sandbox writable prefix (npm_config_prefix is preset in the sandbox)
+npm install -g --prefix /workspace/.tools @playwright/cli@0.1.22
+export PATH="/workspace/.tools/bin:$PATH"
+```
+
+If `npm install -g` still reports permission denied, pin the prefix explicitly:
+
+```bash
+npm install --prefix /workspace/.tools @playwright/cli@0.1.22
+export PATH="/workspace/.tools/node_modules/.bin:/workspace/.tools/bin:$PATH"
 ```
 
 ## Example: Form submission

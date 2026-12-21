@@ -5004,6 +5004,19 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "report unavailable: could not load findings, retry")
 		return
 	}
+	full := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "full")
+	var graphNodes []*db.Node
+	if full {
+		for _, kind := range []string{db.KindBegin, db.KindGoal, db.KindIntent, db.KindFact, db.KindHint, db.KindDigest} {
+			nodes, nerr := t.Store.ListAllByKind(kind, 500)
+			if nerr != nil {
+				log.Printf("[report] task=%s %s nodes: %v", t.ID, kind, nerr)
+				writeErr(w, 500, "report unavailable: could not load exploration context, retry")
+				return
+			}
+			graphNodes = append(graphNodes, nodes...)
+		}
+	}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	counts, _ := s.m.Assets().CountsByTypeForTask(taskID)
 	var ledger *db.CoverageLedger
@@ -5030,11 +5043,15 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	md := report.Markdown(report.Input{
+	in := report.Input{
 		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
-		AssetCounts: counts, Findings: findings, Coverage: ledger,
+		AssetCounts: counts, Findings: findings, Nodes: graphNodes, Coverage: ledger,
 		Quality: quality,
-	})
+	}
+	md := report.Markdown(in)
+	if full {
+		md = report.FullMarkdown(in)
+	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)
 	_, _ = w.Write([]byte(md))

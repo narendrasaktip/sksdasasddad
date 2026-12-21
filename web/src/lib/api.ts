@@ -493,7 +493,12 @@ export const api = {
   // Asset coverage graph: every in-scope asset + root-domain/company nodes used for connection, with tested/in_scope.
   taskCoverageGraph: (id: string) => get<CoverageGraphData>(`/tasks/${id}/coverage-graph`),
   // Global llm_usage aggregate (the dashboard's new token view): totals per profile + daily buckets.
-  usageStats: (days = 365) => get<UsageStats>(`/tokens/usage?days=${days}`),
+  usageStats: (days = 365, hours = 0, minutes = 0) => {
+    const params = new URLSearchParams({ days: String(days) });
+    if (hours > 0) params.set("hours", String(hours));
+    if (minutes > 0) params.set("minutes", String(minutes));
+    return get<UsageStats>(`/tokens/usage?${params.toString()}`);
+  },
   // ---- Goal management (overview) ----
   // All goals of this task (text/vulnclass/state).
   taskGoals: (id: string) =>
@@ -1150,10 +1155,14 @@ export const api = {
     post<{ ok: boolean; bot: ChatBridgeIdentity; latency_ms: number }>(
       `/chat-bridges/${encodeURIComponent(kind)}/test`,
     ),
-  report: async (task?: string) => {
+  report: async (task?: string, mode: "finding" | "full" = "finding") => {
     if (MOCK) return mockReport(task);
     const token = getToken();
-    const r = await fetch(`/api/report${tq(task)}`, {
+    const params = new URLSearchParams();
+    if (task) params.set("task", task);
+    if (mode === "full") params.set("mode", "full");
+    const qs = params.toString();
+    const r = await fetch(`/api/report${qs ? `?${qs}` : ""}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!r.ok) throw new Error(t("Report failed: {error}", { error: r.status }));

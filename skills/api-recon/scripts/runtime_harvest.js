@@ -38,7 +38,10 @@ const path = require('path');
 
 let puppeteer;
 try { puppeteer = require('puppeteer-core'); }
-catch (e) { console.error("[!] run `npm install` in the scripts/ dir first (needs puppeteer-core)"); process.exit(1); }
+catch (e) {
+  try { puppeteer = require('/workspace/.tools/node_modules/puppeteer-core'); }
+  catch (e2) { console.error("[!] install puppeteer-core into the writable prefix: npm install --prefix /workspace/.tools puppeteer-core; then run with NODE_PATH=/workspace/.tools/node_modules"); process.exit(1); }
+}
 
 function loadCfg(p) {
   const c = JSON.parse(fs.readFileSync(p, 'utf8'));
