@@ -664,6 +664,7 @@ type LLMProfileDTO struct {
 	// profile is always the chain head); pool_exclude=true excludes it as a failover target, though agents/tasks can still bind it explicitly.
 	Priority    int  `json:"priority"`
 	PoolExclude bool `json:"pool_exclude"`
+	Disabled    bool `json:"disabled"`
 	// Send/receive mode: true=streaming (SSE) | false=non-streaming. No omitempty —
 	// false must appear in the response, otherwise the frontend cannot read "non-streaming" and the switch falls back to streaming by default.
 	Streaming bool `json:"streaming"`
@@ -707,6 +708,7 @@ func llmProfileDTO(p *db.LLMProfile) LLMProfileDTO {
 		IsDefault:        p.IsDefault,
 		Priority:         p.Priority,
 		PoolExclude:      p.PoolExclude,
+		Disabled:         p.Disabled,
 		Streaming:        p.Streaming,
 		MaxTokens:        p.MaxTokens,
 		MaxTokensField:   p.MaxTokensField,
