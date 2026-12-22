@@ -3125,5 +3125,16 @@
   "Copy as Burp": "Salin sebagai Burp",
   "Copied as Burp message": "Disalin sebagai pesan Burp",
   "Download .http": "Unduh .http",
-  "Copy failed": "Gagal menyalin"
+  "Copy failed": "Gagal menyalin",
+  "Runtime": "Runtime",
+  "Network & browser": "Jaringan & browser",
+  "Search & keys": "Pencarian & kunci",
+  "Target profile & learned patterns": "Profil target & pola yang dipelajari",
+  "Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.": "Diturunkan otomatis dari goal dan finding terverifikasi di task lain. Hanya konteks deskriptif; tidak pernah memberi izin scope atau target.",
+  "confidence: {value}": "keyakinan: {value}",
+  "No target profile yet.": "Belum ada profil target.",
+  "Technique patterns from verified findings in other tasks": "Pola teknik dari finding terverifikasi di task lain",
+  "from task #{id}": "dari task #{id}",
+  "Caveat: {text}": "Catatan: {text}",
+  "No related patterns yet.": "Belum ada pola terkait."
 }

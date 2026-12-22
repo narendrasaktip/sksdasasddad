@@ -54,6 +54,32 @@ export interface TaskPlanning {
   next_check_at: string | null; // RFC3339; null while waiting for new input or a Resume
 }
 
+export interface TaskProfile {
+  business_category: string;
+  business_model: string;
+  tech_stack?: string[];
+  surfaces?: string[];
+  auth_model?: string[];
+  payment_flow?: string[];
+  confidence?: string;
+  source?: string;
+}
+
+export interface PatternCard {
+  vulnclass: string;
+  technique: string;
+  surface?: string;
+  business_category?: string;
+  tech_stack?: string[];
+  severity?: string;
+  poe_level?: number;
+  oracle?: string;
+  pitfalls?: string;
+  confidence?: string;
+  source_task_id: number;
+  source_finding_id: number;
+}
+
 export interface TaskCategory {
   id: number;
   name: string;

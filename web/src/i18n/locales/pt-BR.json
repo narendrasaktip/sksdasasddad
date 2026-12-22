@@ -3125,5 +3125,16 @@
   "Copy as Burp": "Copiar como Burp",
   "Copied as Burp message": "Copiado como mensagem Burp",
   "Download .http": "Baixar .http",
-  "Copy failed": "Falha ao copiar"
+  "Copy failed": "Falha ao copiar",
+  "Runtime": "Execução",
+  "Network & browser": "Rede e navegador",
+  "Search & keys": "Busca e chaves",
+  "Target profile & learned patterns": "Perfil do alvo e padrões aprendidos",
+  "Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.": "Derivado automaticamente do objetivo e de achados verificados em outras tarefas. Contexto apenas descritivo; nunca concede escopo nem aprovação de alvo.",
+  "confidence: {value}": "confiança: {value}",
+  "No target profile yet.": "Ainda não há perfil do alvo.",
+  "Technique patterns from verified findings in other tasks": "Padrões de técnica de achados verificados em outras tarefas",
+  "from task #{id}": "da tarefa #{id}",
+  "Caveat: {text}": "Ressalva: {text}",
+  "No related patterns yet.": "Ainda não há padrões relacionados."
 }

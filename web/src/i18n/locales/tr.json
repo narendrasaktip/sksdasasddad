@@ -3125,5 +3125,16 @@
   "Copy as Burp": "Burp olarak kopyala",
   "Copied as Burp message": "Burp mesajı olarak kopyalandı",
   "Download .http": ".http indir",
-  "Copy failed": "Kopyalama başarısız"
+  "Copy failed": "Kopyalama başarısız",
+  "Runtime": "Çalışma zamanı",
+  "Network & browser": "Ağ ve tarayıcı",
+  "Search & keys": "Arama ve anahtarlar",
+  "Target profile & learned patterns": "Hedef profili ve öğrenilen desenler",
+  "Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.": "Hedeften ve diğer görevlerdeki doğrulanmış bulgulardan otomatik türetilir. Yalnızca açıklayıcı bağlamdır; asla kapsam veya hedef onayı vermez.",
+  "confidence: {value}": "güven: {value}",
+  "No target profile yet.": "Henüz hedef profili yok.",
+  "Technique patterns from verified findings in other tasks": "Diğer görevlerdeki doğrulanmış bulgulardan teknik desenler",
+  "from task #{id}": "#{id} görevinden",
+  "Caveat: {text}": "Uyarı: {text}",
+  "No related patterns yet.": "Henüz ilgili desen yok."
 }

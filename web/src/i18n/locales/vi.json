@@ -3125,5 +3125,16 @@
   "Copy as Burp": "Sao chép dạng Burp",
   "Copied as Burp message": "Đã sao chép dạng tin Burp",
   "Download .http": "Tải .http",
-  "Copy failed": "Sao chép thất bại"
+  "Copy failed": "Sao chép thất bại",
+  "Runtime": "Thời gian chạy",
+  "Network & browser": "Mạng và trình duyệt",
+  "Search & keys": "Tìm kiếm và khóa",
+  "Target profile & learned patterns": "Hồ sơ mục tiêu và mẫu đã học",
+  "Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.": "Tự động suy ra từ mục tiêu và phát hiện đã xác minh ở nhiệm vụ khác. Chỉ là ngữ cảnh mô tả; không bao giờ cấp quyền phạm vi hay phê duyệt mục tiêu.",
+  "confidence: {value}": "độ tin cậy: {value}",
+  "No target profile yet.": "Chưa có hồ sơ mục tiêu.",
+  "Technique patterns from verified findings in other tasks": "Mẫu kỹ thuật từ phát hiện đã xác minh ở nhiệm vụ khác",
+  "from task #{id}": "từ nhiệm vụ #{id}",
+  "Caveat: {text}": "Lưu ý: {text}",
+  "No related patterns yet.": "Chưa có mẫu liên quan."
 }

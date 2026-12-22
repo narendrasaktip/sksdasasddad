@@ -3125,5 +3125,16 @@
   "Copy as Burp": "复制为 Burp 报文",
   "Copied as Burp message": "已复制为 Burp 报文",
   "Download .http": "下载 .http",
-  "Copy failed": "复制失败"
+  "Copy failed": "复制失败",
+  "Runtime": "运行",
+  "Network & browser": "网络与浏览器",
+  "Search & keys": "搜索与密钥",
+  "Target profile & learned patterns": "目标画像与已学模式",
+  "Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.": "根据目标和其它任务已验证漏洞自动推导。仅作描述性上下文，绝不授予范围或目标批准。",
+  "confidence: {value}": "置信度：{value}",
+  "No target profile yet.": "暂无目标画像。",
+  "Technique patterns from verified findings in other tasks": "来自其它任务已验证漏洞的技术模式",
+  "from task #{id}": "来自任务 #{id}",
+  "Caveat: {text}": "注意：{text}",
+  "No related patterns yet.": "暂无相关模式。"
 }

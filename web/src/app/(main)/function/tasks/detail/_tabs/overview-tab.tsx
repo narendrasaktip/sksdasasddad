@@ -22,6 +22,7 @@ import {
 
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -38,11 +39,13 @@ import type {
   Finding,
   ModelTokenStat,
   NewAssetType,
+  PatternCard,
   Stats,
   Task,
   TaskConstraint,
   TaskGoal,
   TaskNode,
+  TaskProfile,
   TaskScopeRow,
 } from "@/lib/types";
 
@@ -104,6 +107,8 @@ function StatCard({
 export function OverviewTab({ taskId }: { taskId: string }) {
   const [task, setTask] = React.useState<Task | null>(null);
   const [turboBusy, setTurboBusy] = React.useState(false);
+  const [profile, setProfile] = React.useState<TaskProfile | null>(null);
+  const [patterns, setPatterns] = React.useState<PatternCard[]>([]);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
@@ -349,6 +354,25 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   };
 
   React.useEffect(() => {
+    let active = true;
+    api
+      .taskProfile(taskId)
+      .then((r) => {
+        if (!active) return;
+        setProfile(r.profile);
+        setPatterns(r.patterns);
+      })
+      .catch(() => {
+        if (!active) return;
+        setProfile(null);
+        setPatterns([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskId]);
+
+  React.useEffect(() => {
     let cancelled = false;
     let loading = false;
 
@@ -472,6 +496,67 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={!task || turboBusy}
               onCheckedChange={(checked) => void toggleTurbo(checked === true)}
             />
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <TargetIcon className="size-4 text-primary" /> {t("Target profile & learned patterns")}
+          </CardTitle>
+          <CardDescription>
+            {t("Auto-derived from the goal and verified findings in other tasks. Descriptive context only; it never grants scope or target approval.")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {profile ? (
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Badge variant="secondary">{profile.business_category}</Badge>
+              <Badge variant="outline">{profile.business_model}</Badge>
+              {profile.confidence && <Badge variant="outline">{t("confidence: {value}", { value: profile.confidence })}</Badge>}
+              {profile.tech_stack?.map((v) => (
+                <Badge key={`tech-${v}`} variant="outline">
+                  {v}
+                </Badge>
+              ))}
+              {profile.surfaces?.map((v) => (
+                <Badge key={`surf-${v}`} variant="outline">
+                  {v}
+                </Badge>
+              ))}
+              {profile.payment_flow?.map((v) => (
+                <Badge key={`pay-${v}`} variant="outline">
+                  {v}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-xs">{t("No target profile yet.")}</p>
+          )}
+          <div className="flex flex-col gap-2">
+            <div className="text-xs font-medium text-muted-foreground">
+              {t("Technique patterns from verified findings in other tasks")}
+            </div>
+            {patterns.length > 0 ? (
+              <div className="flex flex-col gap-1.5">
+                {patterns.map((p) => (
+                  <div key={`${p.source_task_id}-${p.source_finding_id}-${p.vulnclass}`} className="rounded-md border px-2.5 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">{p.vulnclass}</Badge>
+                      {p.surface && <Badge variant="outline">{p.surface}</Badge>}
+                      {p.severity && <Badge variant="outline">{p.severity}</Badge>}
+                      <span className="text-muted-foreground">
+                        {t("from task #{id}", { id: p.source_task_id })} · {p.confidence || ""}
+                      </span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap break-words">{p.technique}</p>
+                    {p.pitfalls && <p className="mt-1 text-muted-foreground">{t("Caveat: {text}", { text: p.pitfalls })}</p>}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-xs">{t("No related patterns yet.")}</p>
+            )}
           </div>
         </CardContent>
       </Card>

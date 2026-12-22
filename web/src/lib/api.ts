@@ -107,6 +107,8 @@ import type {
   TaskNode,
   TaskRotationState,
   TaskScopeRow,
+  PatternCard,
+  TaskProfile,
   TaskTemplate,
   TokenTotal,
   TokenUsage,
@@ -376,6 +378,11 @@ export const api = {
       task_ids: taskIds,
       category_id: categoryId ?? null,
     }),
+  taskProfile: (id: string) =>
+    get<{ profile: TaskProfile; patterns: PatternCard[] }>(`/tasks/${id}/profile`).then((r) => ({
+      profile: r.profile,
+      patterns: arr(r.patterns),
+    })),
   taskTemplates: () => get<{ templates: TaskTemplate[] }>("/task-templates").then((r) => arr(r.templates)),
   createTaskTemplate: (
     input: Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules">,
