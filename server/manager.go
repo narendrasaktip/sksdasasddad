@@ -1412,7 +1412,7 @@ func (m *Manager) targetGateEndpoints() []string {
 	}
 	on, backend, _, _, _, searchProxy := m.WebSearch()
 	if on {
-		out = append(out, searchBackendEndpoints[backend])
+		out = append(out, searchBackendEndpoint(backend))
 	}
 	return append(out, searchProxy, m.ProxyAddr(), m.GlobalProxy())
 }

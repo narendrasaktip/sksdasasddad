@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-22
+
+### Added
+- **Mentor / Adviser layer**: optional worker run review when the same tool is called repeatedly or total tool calls hit the configured threshold. The mentor returns concise corrective guidance appended to the tool result as `<mentor_analysis>`. Off by default; configure with `ARTEX_MENTOR_ENABLED`, `ARTEX_MENTOR_SAME_TOOL_LIMIT` (default 20), `ARTEX_MENTOR_TOTAL_TOOL_LIMIT` (default 40).
+- **Reflector**: optional guidance after three consecutive malformed/unknown tool-call errors, steering the agent back to valid tool usage. Off by default; enable with `ARTEX_REFLECTOR_ENABLED`.
+- **Per-agent tool-call hard limit**: worker/planner runs stop with `ErrToolCallLimit` after a bounded number of tool calls. Defaults: `ARTEX_MAX_GENERAL_AGENT_TOOL_CALLS=100`, `ARTEX_MAX_LIMITED_AGENT_TOOL_CALLS=20`.
+- **LLM capability tester**: `POST /api/llm/profiles/{id}/capability` tests basic completion, strict JSON output and tool-calling for a stored profile; System → LLM has a **Test capabilities** button.
+- **SearXNG and Sploitus search backends**: optional `web_search` providers. SearXNG reads `ARTEX_SEARXNG_URL` and requests JSON results; Sploitus reads `ARTEX_SPLOITUS_URL` (default `https://sploitus.com`) and queries exploit/tool results.
+- **PDF report export**: `GET /api/report?task=<id>&format=pdf` renders the Markdown report as a plain-text PDF; Report tab gains **Download PDF**.
+- **Auto target profile and cross-task technique patterns**: `task_profiles` (migration 0036) classifies business category, model, tech stack, surfaces, auth and payment flow from the goal. `related_patterns` in `graph_overview` are read-only technique cards distilled from verified findings of other tasks; they never grant scope.
+- **Pattern feedback**: `pattern_feedback` (migration 0037) and the task overview thumbs-up/down buttons raise or lower a pattern's confidence; `POST /api/patterns/{key}/feedback`.
+- **Target profile & learned patterns UI**: task overview card shows the auto-derived profile and related patterns.
+- **Settings sub-tabs**: System Settings split into Runtime, Network & browser, Search & keys and Tools.
+- **Turbo mode**: per-task `turbo` flag auto-approves classic interception asks and in-scope target requests; UI switch in the task overview; persistent changes and deny rules stay human.
+- **Approval script review**: tool calls that run a referenced script attach a bounded path/SHA-256/size/source snapshot to the review model; incomplete snapshot escalates `allow` to `ask`.
+- **Failure-loop guard**: repeated identical tool errors pause the intent with operator handoff; configurable via `ARTEX_FAILLOOP_REPEAT`.
+- **Burp export**: raw request/response `.http` download and copy actions on bound finding traffic evidence.
+- **Shared browser headed mode**: `-shared-browser-headed` / `ARTEX_BROWSER_HEADED=true`.
+- **Combined multi-task report**: selected tasks can be merged into one Markdown report from the task list.
+- **Planner autonomy prompts**: planner keeps hunting alternatives while goals are unmet, treats operator-waiting work as one blocked route, and uses `target_profile`/`related_patterns` as technique hints only.
+- **Planner `authorized_scope`**: graph overview now exposes operator-approved scope rows to the planner.
+
+### Fixed
+- `update_finding_report` now persists triage `status` and `severity` (`real`/`noise` aliases map to `confirmed`/`false_positive`) and accepts status/severity without rewriting the report.
+- LLM pool fails over on 400 model-capability errors such as `vision_not_supported`.
+- Sandbox network creation retries deterministic `/24` subnets when Docker reports an address-pool overlap.
+- Worker prompt stops referring to the unavailable `list_task_findings` tool; scope-hygiene prompt no longer calls `record_fact` in a task-less conversation.
+- `update_finding_report` now also supports status-only/severity-only updates and accepts report as optional when only setting those fields.
+
 ## [Unreleased]
 
 ### Security
@@ -142,7 +171,8 @@ The advisory batch also thanks @p80n-sec, @xfscott, @msegoviag, @Coff0xc, @dhanu
 - **Task scope reads require operator approval** (GHSA-53wc): the asset, company and lesson read paths still honoured agent-written `task_scope` rows, so the planner could widen what it reads. Those reads now require `approved_by_operator`, like the sandbox egress; the coverage ledger still counts every row.
 - **Asset block rules match canonical addresses** (GHSA-3vq4, GHSA-v6j2): `exact_ip`, `exact_domain` and `fuzzy_ip` compared raw strings, so an expanded IPv6, a trailing dot or an uppercase domain silently failed open. Both sides are canonicalized for matching and at save.
 
-- **The installer and the updater normalize a CRLF `.env`**: a Windows checkout writes the file with CRLF, so every value carried a trailing ``; compose then reported the required `ARTEX_RUNNER_TOKEN` as empty and the image build failed before anything started. Both scripts convert `.env` to LF first, and the token check ignores whitespace.
+- **The installer and the updater normalize a CRLF `.env`**: a Windows checkout writes the file with CRLF, so every value carried a trailing `
+`; compose then reported the required `ARTEX_RUNNER_TOKEN` as empty and the image build failed before anything started. Both scripts convert `.env` to LF first, and the token check ignores whitespace.
 - **Workspace reads, listings, downloads and deletes are anchored on the data directory** (hardening follow-up to GHSA-3p3q): the handlers resolved a path and then used it, so a parent swapped for a symlink after the check could redirect a read, a download or a delete. They now use `os.OpenRoot`, require every parent component to be a real directory, refuse a final symlink for reads and allow only the link itself for delete; `wsRead` opens once, rejects non-regular files (a planted FIFO blocked the handler) and reads through the size limit, and archive staging renames go through `os.Root` as well.
 
 ### Other changes since 0.6.0

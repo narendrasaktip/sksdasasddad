@@ -29,6 +29,12 @@ func withWebSearch(tools []actool.CoreTool, o WebSearchOpts) []actool.CoreTool {
 	if !o.Enabled {
 		return tools
 	}
+	if b := strings.ToLower(strings.TrimSpace(o.Backend)); b == "searxng" || b == "sploitus" {
+		if t, err := newExtraSearchTool(o); err == nil {
+			return append(append([]actool.CoreTool{}, tools...), t)
+		}
+		return tools
+	}
 	build := func(proxy string) (actool.CoreTool, error) {
 		return actool.NewWebSearch(actool.WebSearchConfig{
 			Backend: o.Backend, BraveAPIKey: o.BraveKey, TavilyAPIKey: o.TavilyKey,

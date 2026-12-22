@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -315,8 +316,15 @@ func resolveScopeCIDRs(domains []string) []string {
 
 // searchBackendHost returns the hostname of a web_search backend's endpoint, or
 // "" for an unknown backend.
+func searchBackendEndpoint(backend string) string {
+	if backend == "searxng" {
+		return strings.TrimSpace(os.Getenv("ARTEX_SEARXNG_URL"))
+	}
+	return searchBackendEndpoints[backend]
+}
+
 func searchBackendHost(backend string) string {
-	raw := searchBackendEndpoints[backend]
+	raw := searchBackendEndpoint(backend)
 	if raw == "" {
 		return ""
 	}

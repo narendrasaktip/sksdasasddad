@@ -41,6 +41,19 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	defer cancelPoll(nil)
 	pollDet := newPollLoopDetector()
 	failDet := newFailLoopDetector()
+	adviser := adviserConfigFromContext(ctx)
+	totalTools := 0
+	toolCounts := map[string]int{}
+	mentorCalls := 0
+	malformedStreak := 0
+	var toolHistory []string
+	appendHistory := func(line string) {
+		toolHistory = append(toolHistory, line)
+		if len(toolHistory) > 12 {
+			toolHistory = toolHistory[len(toolHistory)-12:]
+		}
+	}
+	toolLimit := toolCallLimitFromContext(ctx)
 	gateHooks, _ := gateConstantHooksFromContext(ctx)
 	gateDet := newGateConstantDetector(gateHooks)
 	ctx, auditTrace := intercept.WithTrace(ctx, input, approvalHistory(s.Messages()))
@@ -114,6 +127,13 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			toolInputs[ev.ToolUse.ID] = in
 			lastTool.start(ev.ToolUse.ID, ev.ToolUse.Name, in)
 			auditTrace.Start(ev.ToolUse.ID, ev.ToolUse.Name, ev.ToolUse.Input)
+			totalTools++
+			toolCounts[ev.ToolUse.Name]++
+			if toolLimit > 0 && totalTools > toolLimit {
+				cancelPoll(ErrToolCallLimit)
+				return finalText, reason, ErrToolCallLimit
+			}
+			appendHistory("use " + ev.ToolUse.Name + " " + firstLine(in, 160))
 			pollDet.onToolUse(ev.ToolUse.ID, ev.ToolUse.Name, in)
 			failDet.onToolUse(ev.ToolUse.ID, ev.ToolUse.Name, in)
 			gateDet.onToolUse(ev.ToolUse.ID, ev.ToolUse.Name, in)
@@ -126,6 +146,36 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			intercept.TouchStatefulHeartbeat(ctx)
 			flush()
 			out := blocksText(ev.ToolResult.Content)
+			toolName := toolNames[ev.ToolResult.ToolUseID]
+			appendHistory("result " + toolName + ": " + firstLine(out, 180))
+			if adviser.Provider != nil && mentorCalls < 4 {
+				trigger := ""
+				if adviser.Enabled && toolName != "" {
+					if c := toolCounts[toolName]; adviser.SameToolLimit > 0 && c == adviser.SameToolLimit {
+						trigger = fmt.Sprintf("same tool %q called %d times in one run", toolName, c)
+					} else if adviser.TotalToolLimit > 0 && totalTools == adviser.TotalToolLimit {
+						trigger = fmt.Sprintf("total tool calls reached %d in one run", totalTools)
+					}
+				}
+				if adviser.ReflectorEnabled {
+					if isMalformedToolFailure(out, ev.ToolResult.IsError) {
+						malformedStreak++
+						if malformedStreak >= 3 && trigger == "" {
+							trigger = fmt.Sprintf("model produced %d malformed/unknown tool calls; correct tool usage", malformedStreak)
+						}
+					} else {
+						malformedStreak = 0
+					}
+				}
+				if trigger != "" {
+					text := callAdviser(ctx, adviser, trigger, toolName, toolCounts[toolName], strings.Join(toolHistory, "\n"))
+					if text != "" {
+						out += "\n\n<mentor_analysis>\n" + text + "\n</mentor_analysis>"
+						mentorCalls++
+						malformedStreak = 0
+					}
+				}
+			}
 			lastTool.done(ev.ToolResult.ToolUseID)
 			auditTrace.Complete(ev.ToolResult.ToolUseID, out, ev.ToolResult.IsError)
 			if ev.ToolResult.IsError {

@@ -3141,5 +3141,13 @@
   "Pattern outcome recorded: fail": "Hasil pola dicatat: gagal",
   "success {ok} / fail {fail}": "berhasil {ok} / gagal {fail}",
   "This pattern worked": "Pola ini berhasil",
-  "This pattern did not work": "Pola ini tidak berhasil"
+  "This pattern did not work": "Pola ini tidak berhasil",
+  "Download PDF": "Unduh PDF",
+  "SearXNG (set ARTEX_SEARXNG_URL)": "SearXNG (atur ARTEX_SEARXNG_URL)",
+  "Sploitus (exploit search)": "Sploitus (pencarian exploit)",
+  "Save the profile first, then test capabilities": "Simpan profil dulu, lalu tes kapabilitas",
+  "Capability tests passed ({ok}/{total})": "Tes kapabilitas lulus ({ok}/{total})",
+  "Capability tests: {ok}/{total} passed": "Tes kapabilitas: {ok}/{total} lulus",
+  "Capability test error: {error}": "Error tes kapabilitas: {error}",
+  "Test capabilities": "Tes kapabilitas"
 }

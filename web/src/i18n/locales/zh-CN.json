@@ -3141,5 +3141,13 @@
   "Pattern outcome recorded: fail": "已记录模式结果：失败",
   "success {ok} / fail {fail}": "成功 {ok} / 失败 {fail}",
   "This pattern worked": "此模式有效",
-  "This pattern did not work": "此模式无效"
+  "This pattern did not work": "此模式无效",
+  "Download PDF": "下载 PDF",
+  "SearXNG (set ARTEX_SEARXNG_URL)": "SearXNG（设置 ARTEX_SEARXNG_URL）",
+  "Sploitus (exploit search)": "Sploitus（漏洞利用搜索）",
+  "Save the profile first, then test capabilities": "请先保存配置，再测试能力",
+  "Capability tests passed ({ok}/{total})": "能力测试通过（{ok}/{total}）",
+  "Capability tests: {ok}/{total} passed": "能力测试：{ok}/{total} 通过",
+  "Capability test error: {error}": "能力测试错误：{error}",
+  "Test capabilities": "测试能力"
 }

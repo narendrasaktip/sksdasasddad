@@ -3141,5 +3141,13 @@
   "Pattern outcome recorded: fail": "Desen sonucu kaydedildi: başarısız",
   "success {ok} / fail {fail}": "başarı {ok} / başarısızlık {fail}",
   "This pattern worked": "Bu desen işe yaradı",
-  "This pattern did not work": "Bu desen işe yaramadı"
+  "This pattern did not work": "Bu desen işe yaramadı",
+  "Download PDF": "PDF indir",
+  "SearXNG (set ARTEX_SEARXNG_URL)": "SearXNG (ARTEX_SEARXNG_URL ayarlayın)",
+  "Sploitus (exploit search)": "Sploitus (exploit arama)",
+  "Save the profile first, then test capabilities": "Önce profili kaydedin, sonra yetenekleri test edin",
+  "Capability tests passed ({ok}/{total})": "Yetenek testleri geçti ({ok}/{total})",
+  "Capability tests: {ok}/{total} passed": "Yetenek testleri: {ok}/{total} geçti",
+  "Capability test error: {error}": "Yetenek testi hatası: {error}",
+  "Test capabilities": "Yetenekleri test et"
 }

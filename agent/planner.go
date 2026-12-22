@@ -855,6 +855,8 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// bypasses wrap-up — no external hard-ctx backstop needed. ctx carries only
 	// pause / kill / shutdown.
 	input += "\n\n" + planningRoundContract
+	ctx = WithToolCallLimit(ctx, limitedAgentToolLimit())
+	ctx = WithAdviserConfig(ctx, AdviserConfigFromEnv(p.prov))
 	var toolErrors []string
 	_, terminal, err := captureRun(ctx, opts, input,
 		func(r db.Activity) {

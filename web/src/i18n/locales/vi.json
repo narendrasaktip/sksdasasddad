@@ -3141,5 +3141,13 @@
   "Pattern outcome recorded: fail": "Đã ghi kết quả mẫu: thất bại",
   "success {ok} / fail {fail}": "thành công {ok} / thất bại {fail}",
   "This pattern worked": "Mẫu này đã hiệu quả",
-  "This pattern did not work": "Mẫu này không hiệu quả"
+  "This pattern did not work": "Mẫu này không hiệu quả",
+  "Download PDF": "Tải PDF",
+  "SearXNG (set ARTEX_SEARXNG_URL)": "SearXNG (đặt ARTEX_SEARXNG_URL)",
+  "Sploitus (exploit search)": "Sploitus (tìm kiếm exploit)",
+  "Save the profile first, then test capabilities": "Lưu hồ sơ trước, rồi mới kiểm tra năng lực",
+  "Capability tests passed ({ok}/{total})": "Kiểm tra năng lực đạt ({ok}/{total})",
+  "Capability tests: {ok}/{total} passed": "Kiểm tra năng lực: {ok}/{total} đạt",
+  "Capability test error: {error}": "Lỗi kiểm tra năng lực: {error}",
+  "Test capabilities": "Kiểm tra năng lực"
 }

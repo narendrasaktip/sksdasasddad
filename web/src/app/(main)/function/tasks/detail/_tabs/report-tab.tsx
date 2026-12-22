@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { CheckIcon, CopyIcon, FileTextIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, FileTextIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { LocaleToggle } from "@/components/locale-toggle";
@@ -100,9 +100,20 @@ export function ReportTab({ taskId }: { taskId: string }) {
             </Button>
           </div>
           {report && (
-            <Button size="sm" variant="outline" onClick={copy}>
-              {copied ? <CheckIcon /> : <CopyIcon />} {t("Copy")}
-            </Button>
+            <>
+              <Button size="sm" variant="outline" onClick={copy}>
+                {copied ? <CheckIcon /> : <CopyIcon />} {t("Copy")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void api.reportPDF(taskId, mode).catch((e: Error) => toast.error(e.message))
+                }
+              >
+                <DownloadIcon /> {t("Download PDF")}
+              </Button>
+            </>
           )}
         </div>
       </CardHeader>

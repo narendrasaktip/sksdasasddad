@@ -1226,6 +1226,22 @@ export const api = {
     if (!r.ok) throw new Error(t("Report failed: {error}", { error: r.status }));
     return r.text();
   },
+  reportPDF: async (task: string, mode: "finding" | "full" = "finding") => {
+    const token = getToken();
+    const params = new URLSearchParams({ task, format: "pdf" });
+    if (mode === "full") params.set("mode", "full");
+    const r = await fetch(`/api/report?${params.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) throw new Error(t("Report failed: {error}", { error: r.status }));
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `artex-task-${task}-report.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>
     http<{ items: ChatMention[]; next_cursor?: string }>(
       `/chat/mentions?${new URLSearchParams({ kind, q: query, cursor })}`,
@@ -1350,6 +1366,11 @@ export const api = {
     retry?: LLMRetryOverride; // this profile's retry override; all zeros = follow the global retry policy
   }) => post<{ id: number }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
+  llmCapability: (id: number) =>
+    post<{ profile_id: number; profile: string; format: string; model: string; results: { name: string; ok: boolean; detail?: string; latency_ms: number }[] }>(
+      `/llm/profiles/${id}/capability`,
+      {},
+    ),
   duplicateLLMProfile: (id: string) =>
     post<{ id: number }>(`/llm/profiles/${id}/duplicate`, {}),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),

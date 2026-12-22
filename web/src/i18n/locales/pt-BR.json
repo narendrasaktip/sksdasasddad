@@ -3141,5 +3141,13 @@
   "Pattern outcome recorded: fail": "Resultado do padrão registrado: falha",
   "success {ok} / fail {fail}": "sucesso {ok} / falha {fail}",
   "This pattern worked": "Este padrão funcionou",
-  "This pattern did not work": "Este padrão não funcionou"
+  "This pattern did not work": "Este padrão não funcionou",
+  "Download PDF": "Baixar PDF",
+  "SearXNG (set ARTEX_SEARXNG_URL)": "SearXNG (defina ARTEX_SEARXNG_URL)",
+  "Sploitus (exploit search)": "Sploitus (busca de exploits)",
+  "Save the profile first, then test capabilities": "Salve o perfil primeiro, depois teste as capacidades",
+  "Capability tests passed ({ok}/{total})": "Testes de capacidade aprovados ({ok}/{total})",
+  "Capability tests: {ok}/{total} passed": "Testes de capacidade: {ok}/{total} aprovados",
+  "Capability test error: {error}": "Erro no teste de capacidade: {error}",
+  "Test capabilities": "Testar capacidades"
 }

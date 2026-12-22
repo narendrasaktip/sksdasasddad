@@ -695,6 +695,8 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	base = append(base, defaultToolsExcept(w.workDir, "MultiEdit", "Glob", "Grep")...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
 	ctx = WithFailLoopGuard(ctx)
+	ctx = WithToolCallLimit(ctx, generalAgentToolLimit())
+	ctx = WithAdviserConfig(ctx, AdviserConfigFromEnv(w.prov))
 	gateTraffic := w.gateTraffic
 	ctx = WithGateConstantHooks(ctx, GateConstantHooks{
 		Traffic: gateTraffic,

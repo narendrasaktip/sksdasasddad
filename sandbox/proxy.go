@@ -370,7 +370,12 @@ func (p *EgressProxy) ListenAndServe(ctx context.Context, httpAddr, socksAddr st
 	}
 	if p.ReadyFile != "" {
 		_ = os.MkdirAll(filepath.Dir(p.ReadyFile), 0o755)
-		_ = os.WriteFile(p.ReadyFile, []byte(httpAddr+"\n"), 0o644)
+		// Write-then-rename so the runner polling the shared file never reads an
+		// empty file between create and first write.
+		tmp := p.ReadyFile + ".tmp"
+		if err := os.WriteFile(tmp, []byte(httpAddr+"\n"), 0o644); err == nil {
+			_ = os.Rename(tmp, p.ReadyFile)
+		}
 	}
 	select {
 	case <-ctx.Done():

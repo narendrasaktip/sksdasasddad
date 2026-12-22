@@ -1122,6 +1122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/llm/profiles", s.pgListProfiles)
 	mux.HandleFunc("POST /api/llm/profiles", s.pgSaveProfile)
 	mux.HandleFunc("POST /api/llm/profiles/{id}/duplicate", s.pgDuplicateProfile)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/capability", s.llmProfileCapability)
 	mux.HandleFunc("DELETE /api/llm/profiles/{id}", s.pgDeleteProfile)
 	mux.HandleFunc("POST /api/llm/profiles/active", s.pgActivateProfile)
 	mux.HandleFunc("GET /api/llm/retry-policy", s.pgGetLLMRetryPolicy)
@@ -4598,6 +4599,17 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.KeenableKey) != "" {
 		keenableKey = req.KeenableKey
 	}
+	if b := strings.ToLower(strings.TrimSpace(backend)); b == "searxng" || b == "sploitus" {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		results, err := agent.SearchExtraWeb(ctx, b, proxy, "test", 3)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error(), "backend": b})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "count": len(results), "backend": b})
+		return
+	}
 	cfg := actool.WebSearchConfig{Backend: backend, BraveAPIKey: braveKey, TavilyAPIKey: tavilyKey, KeenableAPIKey: keenableKey, KeenableTitle: agent.KeenableSearchTitle, Proxy: proxy}
 	// Hard cap so a slow/blocked proxy can't hang the request.
 	wall := 30 * time.Second
@@ -5104,6 +5116,13 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	md := report.Markdown(in)
 	if full {
 		md = report.FullMarkdown(in)
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "pdf") {
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"artex-task-%s-report.pdf\"", t.ID))
+		w.WriteHeader(200)
+		_, _ = w.Write(report.PDFFromMarkdown(md))
+		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)

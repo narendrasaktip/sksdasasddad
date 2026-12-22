@@ -399,6 +399,7 @@ function ProfileSheet({
   const [clearCustomHeaders, setClearCustomHeaders] = React.useState(false);
   const [retry, setRetry] = React.useState<LLMRetryOverride>(ZERO_OVERRIDE); // retry override for this profile; all 0 = follow the global
   const [testing, setTesting] = React.useState(false);
+  const [capabilityTesting, setCapabilityTesting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [models, setModels] = React.useState<string[]>([]);
   const [loadingModels, setLoadingModels] = React.useState(false);
@@ -478,6 +479,32 @@ function ProfileSheet({
       toast.error(t("Error loading models: {error}", { error: (e as Error).message }));
     } finally {
       setLoadingModels(false);
+    }
+  }
+
+  async function testCapability() {
+    if (!profileId) {
+      toast.error(t("Save the profile first, then test capabilities"));
+      return;
+    }
+    if (capabilityTesting) return;
+    setCapabilityTesting(true);
+    try {
+      const r = await api.llmCapability(profileId);
+      const passed = r.results.filter((x) => x.ok).length;
+      const failed = r.results.filter((x) => !x.ok);
+      if (failed.length === 0) {
+        toast.success(t("Capability tests passed ({ok}/{total})", { ok: passed, total: r.results.length }));
+      } else {
+        toast.error(
+          t("Capability tests: {ok}/{total} passed", { ok: passed, total: r.results.length }),
+          { description: failed.map((x) => `${x.name}: ${x.detail || "failed"}`).join("; ") },
+        );
+      }
+    } catch (e) {
+      toast.error(t("Capability test error: {error}", { error: (e as Error).message }));
+    } finally {
+      setCapabilityTesting(false);
     }
   }
 
@@ -1051,6 +1078,10 @@ function ProfileSheet({
           <Button variant="outline" onClick={testConnection} disabled={testing}>
             {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
             {testing ? t("Testing…") : t("Test connection")}
+          </Button>
+          <Button variant="outline" onClick={testCapability} disabled={capabilityTesting}>
+            {capabilityTesting ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
+            {capabilityTesting ? t("Testing…") : t("Test capabilities")}
           </Button>
           <Button onClick={save} disabled={saving} className="flex-1">
             {saving && <Loader2Icon className="animate-spin" />}
