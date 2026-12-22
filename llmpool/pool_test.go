@@ -552,3 +552,13 @@ func TestCompleteCapsInFlightPerProfile(t *testing.T) {
 		t.Fatalf("peak in-flight=%d, want <=2", got)
 	}
 }
+
+func TestShouldFailoverOnModelCapability400(t *testing.T) {
+	err := errors.New(`openai: status 400: {"error":{"message":"Model ini tidak mendukung input gambar (Vision OFF di katalog).","code":"vision_not_supported"}}`)
+	if !shouldFailover(context.Background(), err) {
+		t.Fatal("vision capability 400 must fail over to another profile")
+	}
+	if shouldFailover(context.Background(), errors.New(`openai: status 400: {"error":{"message":"invalid json"}}`)) {
+		t.Fatal("malformed 400 must not fail over")
+	}
+}

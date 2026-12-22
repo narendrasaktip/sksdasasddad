@@ -312,29 +312,40 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 	if taskID != "" {
 		labels[LabelTask] = taskID
 	}
-	payload := map[string]any{
-		"Name":           name,
-		"CheckDuplicate": true,
-		"Driver":         "bridge",
-		"Internal":       internal,
-		"Labels":         labels,
-	}
-	if subnet := b.subnetFor(name); subnet != "" {
-		payload["IPAM"] = map[string]any{
-			"Driver": "default",
-			"Config": []map[string]string{{"Subnet": subnet}},
+	// A derived /24 can collide with an existing network (another task network
+	// hashed to the same byte, or an external Docker network). Retry with the
+	// next deterministic subnet instead of failing the task network for good.
+	var lastErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		payload := map[string]any{
+			"Name":           name,
+			"CheckDuplicate": true,
+			"Driver":         "bridge",
+			"Internal":       internal,
+			"Labels":         labels,
+		}
+		if subnet := b.subnetForAttempt(name, attempt); subnet != "" {
+			payload["IPAM"] = map[string]any{
+				"Driver": "default",
+				"Config": []map[string]string{{"Subnet": subnet}},
+			}
+		}
+		cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
+		if err != nil {
+			return err
+		}
+		if cresp.StatusCode < 300 || cresp.StatusCode == http.StatusConflict {
+			cresp.Body.Close()
+			return nil
+		}
+		raw, _ := io.ReadAll(io.LimitReader(cresp.Body, 4096))
+		cresp.Body.Close()
+		lastErr = fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
+		if cresp.StatusCode != http.StatusForbidden || !strings.Contains(strings.ToLower(string(raw)), "overlap") {
+			return lastErr
 		}
 	}
-	cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
-	if err != nil {
-		return err
-	}
-	defer cresp.Body.Close()
-	if cresp.StatusCode >= 300 && cresp.StatusCode != http.StatusConflict {
-		raw, _ := io.ReadAll(io.LimitReader(cresp.Body, 4096))
-		return fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
-	}
-	return nil
+	return lastErr
 }
 
 // subnetFor derives a deterministic /24 for a runner-owned network from its
@@ -344,12 +355,24 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 // scan is likely to touch. Empty means "let Docker allocate" (egress-net, which
 // is created once and never churns).
 func (b *DockerBackend) subnetFor(name string) string {
+	return b.subnetForAttempt(name, 0)
+}
+
+// subnetForAttempt derives the deterministic /24 for one attempt. Attempt 0 is
+// the stable hash of the name; later attempts hash the name with the attempt
+// suffix, so a collision with an existing network can advance without changing
+// the subnet chosen for every other task.
+func (b *DockerBackend) subnetForAttempt(name string, attempt int) string {
 	if !strings.HasPrefix(name, b.cfg.TaskNetPrefix) {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(name))
+	key := name
+	if attempt > 0 {
+		key = fmt.Sprintf("%s#%d", name, attempt)
+	}
+	sum := sha256.Sum256([]byte(key))
 	// 10.213.<0-255>.0/24 — 256 task networks before any collision, and a
-	// collision only costs one failed create, not a pool exhaustion.
+	// collision retries on the next deterministic subnet.
 	return fmt.Sprintf("10.213.%d.0/24", sum[0])
 }
 

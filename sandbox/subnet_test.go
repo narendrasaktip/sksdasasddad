@@ -42,4 +42,10 @@ func TestSubnetFor(t *testing.T) {
 	if s := b.subnetFor("egress-net"); s != "" {
 		t.Fatalf("egress-net should not get a derived subnet, got %s", s)
 	}
+	// A collision retries on a different deterministic /24 while attempt 0 stays stable.
+	name := b.cfg.TaskNetPrefix + "collision"
+	a, c := b.subnetForAttempt(name, 0), b.subnetForAttempt(name, 1)
+	if a != b.subnetFor(name) || a == c || c == "" {
+		t.Fatalf("subnetForAttempt retry = %q / %q (base %q)", a, c, b.subnetFor(name))
+	}
 }

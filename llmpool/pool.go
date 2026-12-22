@@ -337,13 +337,35 @@ func shouldFailover(ctx context.Context, err error) bool {
 	case code == 400:
 		// A provider content/safety refusal (e.g. OpenAI cyber_policy) is NOT
 		// "identical everywhere": a non-refusing fallback model may well accept
-		// the same request, so fail over to it. A malformed/over-long 400 still
-		// fails identically everywhere and does not.
-		return isContentPolicyRefusal(err)
+		// the same request, so fail over to it. A model that cannot accept the
+		// request's modality (e.g. "vision_not_supported") is the same: another
+		// profile may support it. A malformed/over-long 400 still fails
+		// identically everywhere and does not.
+		return isContentPolicyRefusal(err) || isModelCapabilityRefusal(err)
 	case code == 401, code == 402, code == 403, code == 404, code == 408, code == 429:
 		return true
 	case code >= 500:
 		return true
+	}
+	return false
+}
+
+// isModelCapabilityRefusal reports whether a 400 says the model cannot accept
+// this request's modality (for example a text-only model rejecting image input).
+// Such an error is profile-specific: another profile in the chain may support it.
+func isModelCapabilityRefusal(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"vision_not_supported", "vision not supported", "does not support image",
+		"does not support vision", "image input is not supported", "multimodal",
+		"tidak mendukung input gambar", "vision off",
+	} {
+		if strings.Contains(s, marker) {
+			return true
+		}
 	}
 	return false
 }
