@@ -248,6 +248,20 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 		}
 		prov, cfg, ok := r.s.providerForProfile(sel.profileID)
 		if !ok {
+			// A disabled/unavailable active profile must not stall the task chain:
+			// walk the configured chain for the next usable enabled profile.
+			for _, id := range append(append([]int64{}, pt.ReadyLLMProfileIDs...), pt.LLMProfileIDs...) {
+				if id <= 0 || id == sel.profileID {
+					continue
+				}
+				if nextProv, nextCfg, nextOK := r.s.providerForProfile(id); nextOK {
+					sel.profileID = id
+					prov, cfg, ok = nextProv, nextCfg, true
+					break
+				}
+			}
+		}
+		if !ok {
 			return sel, fmt.Errorf("LLM profile #%d is missing or invalid", sel.profileID)
 		}
 		// Cap in-flight requests per profile even on the chain path: the chain
