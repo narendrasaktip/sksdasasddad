@@ -557,6 +557,7 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			"evidence_version": map[string]any{"type": "integer", "description": "evidence version returned by get_finding_traffic; prevents the report from overwriting newer evidence changes"},
 			"poe_level":        map[string]any{"type": "integer", "description": "proof-of-exploitation level 0-4: 1 error/timing/response variation, 2 structural manipulation, 3 actual data extracted, 4 critical impact. L3 is the minimum for verified. Omit or 0 when not proven."},
 			"evidence_quotes":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "exact lines copied from a bound proof/verification response body (get_finding_traffic). Never from memory; the server checks each one verbatim after whitespace normalization."},
+			"poc_script":       strParam("optional self-contained proof-of-concept script (bash, or python3/other with a shebang) that proves this finding mechanically. Run with no arguments it must perform the attack itself (create whatever accounts/sessions/objects it needs, unique names so it is repeatable), inspect the live response for the security effect, print a line starting with POC-CONFIRMED and exit 0 only when the effect is observed. Run with the single argument control it must send the nearest legitimate request the application handles correctly, apply the same check, and fail (non-zero exit, no marker). The server runs it twice inside the task sandbox and marks the finding verified only when both runs behave as specified; a script that prints the marker unconditionally or whose check passes on any response fails the control run. Strongly preferred for confirmed findings."),
 		}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -567,6 +568,7 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 				Severity        string          `json:"severity"`
 				PoELevel        *int            `json:"poe_level"`
 				EvidenceQuotes  []string        `json:"evidence_quotes"`
+				PocScript       string          `json:"poc_script"`
 			}
 			_ = json.Unmarshal(in, &a)
 			nodeID := parseProfileID(a.FindingID) // reuses the "number or numeric string" parser
@@ -587,8 +589,9 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			if sevIn != "" && !db.ValidSeverity(sevIn) {
 				return actool.Errorf(fmt.Sprintf("invalid severity %q (use critical|high|medium|low)", a.Severity)), nil
 			}
-			if strings.TrimSpace(a.Report) == "" && statusIn == "" && sevIn == "" {
-				return actool.Errorf("nothing to update: provide report, status or severity"), nil
+			hasPoc := strings.TrimSpace(a.PocScript) != ""
+			if strings.TrimSpace(a.Report) == "" && statusIn == "" && sevIn == "" && !hasPoc {
+				return actool.Errorf("nothing to update: provide report, status, severity or poc_script"), nil
 			}
 			poe := 0
 			if a.PoELevel != nil {
@@ -619,26 +622,61 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			if err := s.findingReportWritableByCaller(ctx, finding); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			var msgParts []string
-			if strings.TrimSpace(a.Report) != "" {
-				n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
+			if hasPoc {
+				attempts, err := s.m.pg.FindingPocAttempts(findingID)
 				if err != nil {
-					return actool.Errorf(err.Error()), nil
+					return actool.Errorf("poc gate attempt count unavailable: " + err.Error()), nil
 				}
-				if n == 0 {
-					return notFound, nil
+				if attempts >= pocMaxAttempts {
+					return actool.Errorf(fmt.Sprintf("poc gate attempts exhausted for finding_id=%d (%d tries): stop trying to prove it with a script. Finalize the report without poc_script and state in the report why the finding could not be shown by a self-contained script.", nodeID, attempts)), nil
+				}
+			}
+			var msgParts []string
+			if strings.TrimSpace(a.Report) != "" || hasPoc {
+				if strings.TrimSpace(a.Report) != "" {
+					n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
+					if err != nil {
+						return actool.Errorf(err.Error()), nil
+					}
+					if n == 0 {
+						return notFound, nil
+					}
+				} else if a.PoELevel == nil {
+					// A poc_script-only call must not wipe a declared POE level.
+					poe = finding.PoELevel
 				}
 				// The report is saved above; verification only decides the status. A
 				// downgrade is recorded and reported, never used to drop the report.
 				status, note := s.assessFindingVerification(ctx, findingID, poe, a.EvidenceQuotes)
+				if hasPoc {
+					gate := s.runFindingPocGateForFinding(ctx, findingID, a.PocScript)
+					if gate.Status == db.PocStatusProven {
+						status = db.VerificationVerified
+						note = "mechanical PoC gate passed: plain run confirmed the effect, control run failed as required"
+					} else {
+						status = db.VerificationUnverified
+						note = "PoC gate failed: " + gate.Note
+					}
+				}
 				if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
 					return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
 				}
-				msgParts = append(msgParts, fmt.Sprintf("report updated (%d chars)\nverification: %s", len(a.Report), status))
-				if status == db.VerificationVerified {
+				if strings.TrimSpace(a.Report) != "" {
+					msgParts = append(msgParts, fmt.Sprintf("report updated (%d chars)\nverification: %s", len(a.Report), status))
+				} else {
+					msgParts = append(msgParts, fmt.Sprintf("verification: %s", status))
+				}
+				if hasPoc {
+					if gateNote := note; gateNote != "" {
+						msgParts[len(msgParts)-1] += " - " + gateNote
+					}
+				} else if status == db.VerificationVerified {
 					msgParts[len(msgParts)-1] += fmt.Sprintf(" (POE L%d)", poe)
 				} else {
-					msgParts[len(msgParts)-1] += " - " + note + "\nwarning: the report is saved but the finding is not verified. To reach verified, declare poe_level 3 or 4 and pass exact quotes copied from a bound proof/verification response body."
+					msgParts[len(msgParts)-1] += " - " + note + "\nwarning: the report is saved but the finding is not verified. To reach verified, declare poe_level 3 or 4 and pass exact quotes copied from a bound proof/verification response body, or supply a poc_script that passes the mechanical gate."
+				}
+				if !hasPoc && status != db.VerificationVerified && (strings.EqualFold(finding.Severity, "critical") || strings.EqualFold(finding.Severity, "high")) {
+					msgParts[len(msgParts)-1] += fmt.Sprintf("\nwarning: this is a %s finding and no poc_script was supplied. For an HTTP or otherwise reproducible finding, write a self-contained poc_script and resend update_finding_report (the server runs it twice; max %d attempts). If no script can show the effect, say why in the report.", finding.Severity, pocMaxAttempts)
 				}
 			}
 			if statusIn != "" {

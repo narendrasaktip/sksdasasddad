@@ -547,6 +547,11 @@ var builtinSkillVisibility = map[string][]string{
 	// value is real or the framework's committed example, reporter writes the
 	// hardening, planner plans the sweep.
 	"exposed-config": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
+	// crypto secret recovery/forgery: worker runs the offline-first ladder,
+	// exploit agent turns a cracked/derived secret into a forged proof, retester
+	// re-proves acceptance, triage judges whether forgery is real, reporter
+	// writes it up, planner plans it.
+	"crypto-secret": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
 	// source / binary analysis: the worker is the one that runs the tools, the
 	// pentest agent needs them for the same reason, the exploit agent reads the
 	// sink before it writes a payload, retester re-reads it, triage judges

@@ -220,7 +220,7 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 				return actool.Errorf("invalid skill path"), nil
 			}
 			if dirCP.exists {
-				return actool.Errorf("skill already exists: " + a.Name), nil
+				return actool.Errorf("skill already exists: " + a.Name + " — use update_skill_file to edit it instead of create_skill"), nil
 			}
 			path := filepath.Join(s.skillDir, a.Name)
 			if err := os.MkdirAll(path, 0o755); err != nil {

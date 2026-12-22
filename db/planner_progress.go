@@ -267,7 +267,10 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 func (s *ExplorationStore) waitCandidateHint(ctx context.Context, now time.Time) string {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, state FROM exploration_nodes WHERE exploration_id=$1
 		AND ((kind=$2 AND (state='running' OR (state IN ('paused','blocked') AND COALESCE(blocked_reason,'') != '')))
-		  OR (kind=$3 AND state='confirmed'))
+		  OR (kind=$3 AND state='confirmed'
+			AND payload->>'outcome'='blocked'
+			AND btrim(COALESCE(payload->>'revisit_condition',''))<>''
+			AND btrim(COALESCE(payload->>'evidence',''))<>''))
 		ORDER BY id DESC LIMIT 8`, s.expID, KindIntent, KindFact)
 	if err != nil {
 		return ""
