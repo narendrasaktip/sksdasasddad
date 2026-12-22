@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -156,6 +157,7 @@ func (d *DB) EnsureTaskProfile(taskID int64) (TaskProfile, error) {
 // another task. It carries the method and verification oracle, never target
 // credentials or scope authorization.
 type PatternCard struct {
+	PatternKey       string   `json:"pattern_key"`
 	VulnClass        string   `json:"vulnclass"`
 	Technique        string   `json:"technique"`
 	Surface          string   `json:"surface,omitempty"`
@@ -166,6 +168,8 @@ type PatternCard struct {
 	Oracle           string   `json:"oracle,omitempty"`
 	Pitfalls         string   `json:"pitfalls,omitempty"`
 	Confidence       string   `json:"confidence,omitempty"`
+	SuccessCount     int      `json:"success_count"`
+	FailCount        int      `json:"fail_count"`
 	SourceTaskID     int64    `json:"source_task_id"`
 	SourceFindingID  int64    `json:"source_finding_id"`
 }
@@ -211,6 +215,7 @@ func DerivePatternCard(f *DBFinding, profile TaskProfile) *PatternCard {
 		conf = "very-high"
 	}
 	return &PatternCard{
+		PatternKey:       fmt.Sprintf("finding-%d", f.ID),
 		VulnClass:        f.VulnClass,
 		Technique:        text,
 		Surface:          deriveSurfaceFromText(text + " " + f.Summary),
@@ -221,6 +226,7 @@ func DerivePatternCard(f *DBFinding, profile TaskProfile) *PatternCard {
 		Oracle:           "confirm with a bound request/response and verbatim evidence quote",
 		Pitfalls:         strings.TrimSpace(f.Counterevidence),
 		Confidence:       conf,
+		SuccessCount:     1,
 		SourceTaskID:     derefInt64(f.TaskID),
 		SourceFindingID:  f.ID,
 	}
@@ -307,6 +313,18 @@ ORDER BY f.id DESC LIMIT 200`, taskID)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// Merge outcome feedback (thumbs up/down recorded from the task UI).
+	if len(out) > 0 {
+		if fb, ferr := d.patternFeedbackMap(); ferr == nil {
+			for i := range out {
+				if f, ok := fb[out[i].card.PatternKey]; ok {
+					out[i].card.SuccessCount += f.success
+					out[i].card.FailCount = f.fail
+					out[i].card.Confidence = patternConfidence(out[i].card.Confidence, out[i].card.SuccessCount, out[i].card.FailCount)
+				}
+			}
+		}
+	}
 	// stable insertion sort by score desc then finding id desc
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0; j-- {
@@ -325,4 +343,69 @@ ORDER BY f.id DESC LIMIT 200`, taskID)
 		}
 	}
 	return res, nil
+}
+
+type patternFeedback struct{ success, fail int }
+
+func (d *DB) patternFeedbackMap() (map[string]patternFeedback, error) {
+	rows, err := d.Query(`SELECT pattern_key, success_count, fail_count FROM pattern_feedback`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]patternFeedback{}
+	for rows.Next() {
+		var key string
+		var f patternFeedback
+		if rows.Scan(&key, &f.success, &f.fail) != nil {
+			continue
+		}
+		out[key] = f
+	}
+	return out, rows.Err()
+}
+
+// patternConfidence degrades a pattern when repeated attempts fail and promotes
+// it when it succeeds repeatedly without failures.
+func patternConfidence(base string, success, fail int) string {
+	if fail >= 2*success && fail >= 2 {
+		return "low"
+	}
+	if fail > 0 && fail*2 >= success {
+		return "medium"
+	}
+	if success >= 3 && fail == 0 {
+		return "very-high"
+	}
+	if success >= 2 && fail == 0 && base == "high" {
+		return "very-high"
+	}
+	return base
+}
+
+// RecordPatternFeedback increments the success or failure counter of a pattern
+// card. The note is bounded and stored as the latest feedback note.
+func (d *DB) RecordPatternFeedback(patternKey string, success bool, note string) error {
+	if d == nil {
+		return nil
+	}
+	key := strings.TrimSpace(patternKey)
+	if key == "" || len(key) > 128 {
+		return fmt.Errorf("invalid pattern key")
+	}
+	if len([]rune(note)) > 500 {
+		note = string([]rune(note)[:500])
+	}
+	incS, incF := 0, 1
+	if success {
+		incS, incF = 1, 0
+	}
+	_, err := d.Exec(`INSERT INTO pattern_feedback(pattern_key, success_count, fail_count, last_note, updated_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (pattern_key) DO UPDATE SET
+  success_count = pattern_feedback.success_count + $2,
+  fail_count = pattern_feedback.fail_count + $3,
+  last_note = $4,
+  updated_at = now()`, key, incS, incF, note)
+	return err
 }

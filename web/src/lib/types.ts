@@ -66,6 +66,7 @@ export interface TaskProfile {
 }
 
 export interface PatternCard {
+  pattern_key: string;
   vulnclass: string;
   technique: string;
   surface?: string;
@@ -76,6 +77,8 @@ export interface PatternCard {
   oracle?: string;
   pitfalls?: string;
   confidence?: string;
+  success_count?: number;
+  fail_count?: number;
   source_task_id: number;
   source_finding_id: number;
 }

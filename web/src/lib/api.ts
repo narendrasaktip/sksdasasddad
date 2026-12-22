@@ -383,6 +383,8 @@ export const api = {
       profile: r.profile,
       patterns: arr(r.patterns),
     })),
+  patternFeedback: (key: string, outcome: "success" | "fail", note = "") =>
+    post<{ ok: boolean }>(`/patterns/${encodeURIComponent(key)}/feedback`, { outcome, note }),
   taskTemplates: () => get<{ templates: TaskTemplate[] }>("/task-templates").then((r) => arr(r.templates)),
   createTaskTemplate: (
     input: Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules">,

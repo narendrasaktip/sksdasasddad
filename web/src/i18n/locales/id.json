@@ -3136,5 +3136,10 @@
   "Technique patterns from verified findings in other tasks": "Pola teknik dari finding terverifikasi di task lain",
   "from task #{id}": "dari task #{id}",
   "Caveat: {text}": "Catatan: {text}",
-  "No related patterns yet.": "Belum ada pola terkait."
+  "No related patterns yet.": "Belum ada pola terkait.",
+  "Pattern outcome recorded: success": "Hasil pola dicatat: berhasil",
+  "Pattern outcome recorded: fail": "Hasil pola dicatat: gagal",
+  "success {ok} / fail {fail}": "berhasil {ok} / gagal {fail}",
+  "This pattern worked": "Pola ini berhasil",
+  "This pattern did not work": "Pola ini tidak berhasil"
 }

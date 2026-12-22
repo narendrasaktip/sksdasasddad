@@ -3136,5 +3136,10 @@
   "Technique patterns from verified findings in other tasks": "Padrões de técnica de achados verificados em outras tarefas",
   "from task #{id}": "da tarefa #{id}",
   "Caveat: {text}": "Ressalva: {text}",
-  "No related patterns yet.": "Ainda não há padrões relacionados."
+  "No related patterns yet.": "Ainda não há padrões relacionados.",
+  "Pattern outcome recorded: success": "Resultado do padrão registrado: sucesso",
+  "Pattern outcome recorded: fail": "Resultado do padrão registrado: falha",
+  "success {ok} / fail {fail}": "sucesso {ok} / falha {fail}",
+  "This pattern worked": "Este padrão funcionou",
+  "This pattern did not work": "Este padrão não funcionou"
 }

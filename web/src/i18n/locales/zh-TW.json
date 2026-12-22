@@ -3136,5 +3136,10 @@
   "Technique patterns from verified findings in other tasks": "來自其他任務已驗證漏洞的技術模式",
   "from task #{id}": "來自任務 #{id}",
   "Caveat: {text}": "注意：{text}",
-  "No related patterns yet.": "尚無相關模式。"
+  "No related patterns yet.": "尚無相關模式。",
+  "Pattern outcome recorded: success": "已記錄模式結果：成功",
+  "Pattern outcome recorded: fail": "已記錄模式結果：失敗",
+  "success {ok} / fail {fail}": "成功 {ok} / 失敗 {fail}",
+  "This pattern worked": "此模式有效",
+  "This pattern did not work": "此模式無效"
 }

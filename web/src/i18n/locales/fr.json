@@ -3136,5 +3136,10 @@
   "Technique patterns from verified findings in other tasks": "Motifs techniques issus des vulnérabilités vérifiées d’autres tâches",
   "from task #{id}": "de la tâche #{id}",
   "Caveat: {text}": "Réserve : {text}",
-  "No related patterns yet.": "Aucun motif associé pour le moment."
+  "No related patterns yet.": "Aucun motif associé pour le moment.",
+  "Pattern outcome recorded: success": "Résultat du motif enregistré : succès",
+  "Pattern outcome recorded: fail": "Résultat du motif enregistré : échec",
+  "success {ok} / fail {fail}": "succès {ok} / échec {fail}",
+  "This pattern worked": "Ce motif a fonctionné",
+  "This pattern did not work": "Ce motif n’a pas fonctionné"
 }

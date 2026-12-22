@@ -73,3 +73,18 @@ func TestDerivePatternCardDistillsVerifiedFinding(t *testing.T) {
 		t.Fatalf("pitfalls = %q", card.Pitfalls)
 	}
 }
+
+func TestPatternConfidenceUsesFeedback(t *testing.T) {
+	if got := patternConfidence("high", 1, 0); got != "high" {
+		t.Fatalf("base = %q, want high", got)
+	}
+	if got := patternConfidence("high", 3, 0); got != "very-high" {
+		t.Fatalf("successes = %q, want very-high", got)
+	}
+	if got := patternConfidence("high", 1, 2); got != "low" {
+		t.Fatalf("fails = %q, want low", got)
+	}
+	if got := patternConfidence("high", 2, 1); got != "medium" {
+		t.Fatalf("mixed = %q, want medium", got)
+	}
+}

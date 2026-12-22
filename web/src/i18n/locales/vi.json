@@ -3136,5 +3136,10 @@
   "Technique patterns from verified findings in other tasks": "Mẫu kỹ thuật từ phát hiện đã xác minh ở nhiệm vụ khác",
   "from task #{id}": "từ nhiệm vụ #{id}",
   "Caveat: {text}": "Lưu ý: {text}",
-  "No related patterns yet.": "Chưa có mẫu liên quan."
+  "No related patterns yet.": "Chưa có mẫu liên quan.",
+  "Pattern outcome recorded: success": "Đã ghi kết quả mẫu: thành công",
+  "Pattern outcome recorded: fail": "Đã ghi kết quả mẫu: thất bại",
+  "success {ok} / fail {fail}": "thành công {ok} / thất bại {fail}",
+  "This pattern worked": "Mẫu này đã hiệu quả",
+  "This pattern did not work": "Mẫu này không hiệu quả"
 }

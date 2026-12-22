@@ -16,9 +16,13 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   TargetIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+
+import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -109,6 +113,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [turboBusy, setTurboBusy] = React.useState(false);
   const [profile, setProfile] = React.useState<TaskProfile | null>(null);
   const [patterns, setPatterns] = React.useState<PatternCard[]>([]);
+  const [patternBusy, setPatternBusy] = React.useState("");
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
@@ -455,6 +460,21 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 },
   );
 
+  const sendPatternFeedback = async (key: string, outcome: "success" | "fail") => {
+    if (!key || patternBusy) return;
+    setPatternBusy(key);
+    try {
+      await api.patternFeedback(key, outcome);
+      const r = await api.taskProfile(taskId);
+      setPatterns(r.patterns);
+      toast.success(outcome === "success" ? t("Pattern outcome recorded: success") : t("Pattern outcome recorded: fail"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setPatternBusy("");
+    }
+  };
+
   const toggleTurbo = async (enabled: boolean) => {
     if (!task || turboBusy) return;
     setTurboBusy(true);
@@ -546,8 +566,33 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       {p.surface && <Badge variant="outline">{p.surface}</Badge>}
                       {p.severity && <Badge variant="outline">{p.severity}</Badge>}
                       <span className="text-muted-foreground">
-                        {t("from task #{id}", { id: p.source_task_id })} · {p.confidence || ""}
+                        {t("from task #{id}", { id: p.source_task_id })} · {p.confidence || ""} · {t("success {ok} / fail {fail}", {
+                          ok: p.success_count ?? 0,
+                          fail: p.fail_count ?? 0,
+                        })}
                       </span>
+                      <div className="ml-auto flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-6"
+                          title={t("This pattern worked")}
+                          disabled={patternBusy === p.pattern_key}
+                          onClick={() => void sendPatternFeedback(p.pattern_key, "success")}
+                        >
+                          <ThumbsUpIcon className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-6"
+                          title={t("This pattern did not work")}
+                          disabled={patternBusy === p.pattern_key}
+                          onClick={() => void sendPatternFeedback(p.pattern_key, "fail")}
+                        >
+                          <ThumbsDownIcon className="size-3.5" />
+                        </Button>
+                      </div>
                     </div>
                     <p className="mt-1 whitespace-pre-wrap break-words">{p.technique}</p>
                     {p.pitfalls && <p className="mt-1 text-muted-foreground">{t("Caveat: {text}", { text: p.pitfalls })}</p>}
