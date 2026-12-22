@@ -84,6 +84,9 @@ type sharedBrowserConfig struct {
 	// StealthEnabled, when true, launches Chromium with a session-pinned
 	// browser User-Agent and browser-realistic window/locale flags (stealth mode).
 	StealthEnabled func() bool
+	// Headed launches a visible Chromium window (needs DISPLAY on Linux) for
+	// interactive MFA/SSO/WebAuthn logins the operator must complete natively.
+	Headed bool
 }
 
 // sbPage is one open tab as the server tracks it.
@@ -315,8 +318,13 @@ type stealthBrowserOpts struct {
 }
 
 func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string, stealth ...stealthBrowserOpts) []string {
-	args := []string{
-		"--headless=new", // a container has no display; the live view uses screencasts
+	return sharedBrowserArgsWithMode(profileDir, proxy, caSPKI, goos, false, stealth...)
+}
+
+func sharedBrowserArgsWithMode(profileDir, proxy, caSPKI, goos string, headed bool, stealth ...stealthBrowserOpts) []string {
+	args := make([]string, 0, 16)
+	if !headed {
+		args = append(args, "--headless=new") // a container has no display; the live view uses screencasts
 	}
 	if goos == "windows" {
 		args = append(args,
@@ -441,11 +449,14 @@ func (b *sharedBrowser) launch(ctx context.Context, scope, proxy, caSPKI string)
 		return fmt.Errorf("browser profile: %w", err)
 	}
 
+	if b.cfg.Headed && runtime.GOOS != "windows" && runtime.GOOS != "darwin" && strings.TrimSpace(os.Getenv("DISPLAY")) == "" {
+		return errors.New("shared browser headed mode requires DISPLAY on this host")
+	}
 	var opts []stealthBrowserOpts
 	if b.cfg.StealthEnabled != nil && b.cfg.StealthEnabled() {
 		opts = append(opts, stealthBrowserOpts{UserAgent: rewrite.UAForSession(scope)})
 	}
-	args := sharedBrowserArgs(profileDir, proxy, caSPKI, runtime.GOOS, opts...)
+	args := sharedBrowserArgsWithMode(profileDir, proxy, caSPKI, runtime.GOOS, b.cfg.Headed, opts...)
 	cmd := exec.Command(exe, args...)
 	cmd.Env = agentProcessEnv(b.cfg.Priv)
 	applyExecCredential(cmd, b.cfg.Priv) // after Env: runs as the executor, HOME in its home

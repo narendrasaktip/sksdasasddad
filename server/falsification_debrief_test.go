@@ -62,7 +62,7 @@ func TestReseedPromptDefaultRefreshesChangedPromptsOnce(t *testing.T) {
 		flag string
 		v    string
 	}{
-		{"planner", plannerPromptReseedFlag, "_v6"},
+		{"planner", plannerPromptReseedFlag, "_v8"},
 		{"worker", workerPromptReseedFlag, "_v8"},
 	} {
 		if !strings.HasSuffix(tc.flag, tc.v) {

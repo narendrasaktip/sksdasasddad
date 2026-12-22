@@ -87,6 +87,11 @@ var toolAssetDomains = []string{
 	"data.iana.org", "www.sitedossier.com", "api.gleif.org", "rapiddns.io",
 	"web.archive.org", "crt.sh", "otx.alienvault.com", "urlscan.io",
 	"api.hackertarget.com", "dns.bufferover.run", "api.certspotter.com",
+	// CAPTCHA widget assets: reCAPTCHA/Turnstile scripts load from these hosts.
+	// Denied, the worker cannot render the challenge or run a shared-browser /
+	// human-assisted flow, and reports an environmental block instead.
+	"www.google.com", "www.gstatic.com", "recaptcha.google.com", "recaptcha.net",
+	"www.recaptcha.net", "challenges.cloudflare.com",
 	// Exit-IP echo services: the first thing a worker checks to prove the
 	// egress proxy is actually rotating. Denied, the check reads as a proxy
 	// failure and the worker abandons rotation.

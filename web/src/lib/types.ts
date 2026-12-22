@@ -42,6 +42,7 @@ export interface Task {
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
   workers?: number; // per-task work-agent count; 0/absent = inherit the global setting
+  turbo?: boolean; // auto-approve classic interception asks and in-scope target requests
   planning?: TaskPlanning; // planner recovery state; task detail only, absent without a planner_progress row
 }
 

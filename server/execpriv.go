@@ -100,6 +100,11 @@ func WithSharedBrowser(on bool) Option {
 	return func(s *Server) { s.sharedBrowserOn = on }
 }
 
+// WithSharedBrowserHeaded launches the shared browser with a visible window.
+func WithSharedBrowserHeaded(on bool) Option {
+	return func(s *Server) { s.sharedBrowserHeaded = on }
+}
+
 // WithSharedBrowserLockTimeout configures how long an idle operator take-over
 // lock or ask_operator hold keeps the shared browser before expiring.
 func WithSharedBrowserLockTimeout(d time.Duration) Option {

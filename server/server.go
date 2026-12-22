@@ -70,6 +70,7 @@ type Server struct {
 	// (sharedbrowser.go); nil when turned off (-shared-browser=false).
 	browser                  *sharedBrowser
 	sharedBrowserOn          bool
+	sharedBrowserHeaded      bool
 	sharedBrowserLockTimeout time.Duration
 
 	setupMu    sync.Mutex
@@ -1912,6 +1913,7 @@ type createTaskReq struct {
 	PlanQuietMode        *bool    `json:"plan_quiet_mode,omitempty"`       // planner quiet-mode switch (#86); omitted = default on; false = edge rounds always plan
 	AuthorizationContext string   `json:"authorization_context,omitempty"` // optional engagement authorization/scope text injected into planner/worker prompts
 	TargetGate           *bool    `json:"target_gate,omitempty"`           // approval gate for asset targets; omitted/null defaults ON for scoped tasks (company_ids or intercept_rules) and OFF otherwise; pass false to explicitly opt out
+	Turbo                *bool    `json:"turbo,omitempty"`                 // auto-approve classic interception asks for this task
 	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"`     // issue one seed intent at creation (content = description + goal) so a worker can start right away without waiting for the first planner round; omitted/null = default off, the standard plan-then-execute flow. Pass true explicitly to enable (for CTF tasks often solved in one work, this skips the pre-start planner round).
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`      // asset coverage feature; omitted/null = default on (true). false = disables coverage calculation/display/auto-accumulated scope + hides add_task_scope/list_untested_assets. company links are unaffected.
 	// InterceptRules: task-level asset interception/allow rules (entered at creation, stored in task_intercept_rules, never the global table).
@@ -1998,6 +2000,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		LLMRotate:       req.LLMRotate,
 		LLMPin:          req.LLMPin,
 		TargetGate:      req.TargetGate,
+		Turbo:           req.Turbo != nil && *req.Turbo,
 		Workers:         req.Workers,
 	})
 	if err != nil {

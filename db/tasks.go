@@ -57,6 +57,8 @@ type Task struct {
 	// TargetGate is the per-task opt-in of the approval gate for asset targets.
 	// false (default) = no gate, behaviour unchanged.
 	TargetGate bool `json:"target_gate"`
+	// Turbo auto-approves classic interception asks for this task when on.
+	Turbo bool `json:"turbo"`
 	// CoverageEnabled is the master switch of the "asset coverage" feature (default true). When false:
 	// do not compute/show test coverage, do not auto-accumulate task_scope (source=auto), do not open
 	// add_task_scope/list_untested_assets to the agent, and do not inject the coverage block into the
@@ -189,6 +191,8 @@ type TaskCreateOptions struct {
 	// defaults ON for any task with a scope (CompanyIDs or InterceptRules) and
 	// OFF for unscoped tasks; pass an explicit false pointer to opt out.
 	TargetGate *bool
+	// Turbo auto-approves classic interception asks for this task.
+	Turbo bool
 	// Workers is the per-task concurrent work-agent count; 0 = inherit the
 	// global `workers` setting.
 	Workers int
@@ -430,11 +434,11 @@ func insertTaskLLMProfiles(tx *sql.Tx, taskID int64, profileIDs []int64) error {
 
 const taskCols = `id, COALESCE(name,''), category_id,
 COALESCE((SELECT category.name FROM task_categories category WHERE category.id=tasks.category_id),''),
-description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), COALESCE(llm_pin,false), first_run_at, deadline_at, target_gate, COALESCE(workers,0)`
+description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), COALESCE(llm_pin,false), first_run_at, deadline_at, target_gate, COALESCE(workers,0), COALESCE(turbo,false)`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.LLMPin, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.Workers); err != nil {
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.LLMPin, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.Workers, &t.Turbo); err != nil {
 		return nil, err
 	}
 	t.Pinned = t.PinnedAt != nil
@@ -482,6 +486,8 @@ type TaskPatch struct {
 	PlanQuietMode *bool
 	// TargetGate flips the per-task target-gate opt-in; nil = leave unchanged.
 	TargetGate *bool
+	// Turbo flips the per-task Turbo mode; nil = leave unchanged.
+	Turbo *bool
 	// Workers overrides the per-task work-agent count; nil = leave unchanged,
 	// 0 = inherit the global setting.
 	Workers *int
@@ -500,9 +506,10 @@ func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
 	plan_quiet_mode = CASE WHEN $5::boolean THEN $6 ELSE plan_quiet_mode END,
 	target_gate = CASE WHEN $7::boolean THEN $8 ELSE target_gate END,
 	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END,
-	workers = CASE WHEN $9::boolean THEN $10 ELSE workers END
+	workers = CASE WHEN $9::boolean THEN $10 ELSE workers END,
+	turbo = CASE WHEN $11::boolean THEN $12 ELSE turbo END
 WHERE id=$1 AND deleted_at IS NULL
-RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate, patch.Workers != nil, patch.Workers))
+RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate, patch.Workers != nil, patch.Workers, patch.Turbo != nil, patch.Turbo))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -789,4 +796,17 @@ UPDATE tasks
  WHERE id = $1 AND deleted_at IS NULL
  RETURNING timeout_seconds, deadline_at`, id, addSeconds).Scan(&timeoutSeconds, &deadline)
 	return timeoutSeconds, deadline, err
+}
+
+// TaskTurbo reports whether classic interception asks for taskID are
+// auto-approved. Missing/deleted tasks and invalid ids are off.
+func (d *DB) TaskTurbo(taskID int64) bool {
+	if d == nil || taskID <= 0 {
+		return false
+	}
+	var on bool
+	if err := d.QueryRow(`SELECT COALESCE(turbo,false) FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&on); err != nil {
+		return false
+	}
+	return on
 }

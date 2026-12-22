@@ -689,6 +689,11 @@ func judgeWith(ctx context.Context, cfg JudgeConfig, rv Reviewer, cp Completer, 
 	default:
 		out = Decision{ProfileID: out.ProfileID, ModelFallback: true, Action: cfg.FailAction, Message: "model output unparsable, applying failure policy"}
 	}
+	if !closed {
+		// The reviewer cannot exclude hidden side effects in a script snapshot it
+		// never fully saw: an incomplete capture escalates an allow to ask.
+		out.Action, out.Message = guardIncompleteScripts(input, out.Action, out.Message)
+	}
 	// A model verdict never carries a rule; keep RuleID 0 (→ NULL) for history.
 	out.RuleID = 0
 	if len(modelInput) > 0 {
@@ -930,6 +935,17 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	}
 
 	i.bindResult(ctx, pendingID, audit)
+	// Turbo mode auto-approves classic tool-call asks so a task keeps running
+	// without an operator click. Persistent changes and finding triage still
+	// require a human, matching the guard rails of the approval gate.
+	if taskID != "" && !turboHumanOnlyTool(toolName) {
+		if tid, perr := strconv.ParseInt(taskID, 10, 64); perr == nil && tid > 0 && i.db.TaskTurbo(tid) {
+			if resolved, rerr := i.db.ResolveInterceptBy(pendingID, "allowed", "allow", "Turbo mode auto-approved execution", "turbo", "", ""); rerr == nil && resolved {
+				i.pending.resolve(pendingID, true)
+				return true
+			}
+		}
+	}
 	ch := i.pending.add(pendingID)
 	defer i.pending.remove(pendingID, ch)
 	// Polling clients can decide after INSERT commits but before the channel is
@@ -1000,6 +1016,16 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "work cancelled before execution", false)
 		return false
 	}
+}
+
+// turboHumanOnlyTool lists tool calls that Turbo mode never auto-approves:
+// persistent platform changes and finding triage status changes stay human.
+func turboHumanOnlyTool(name string) bool {
+	switch name {
+	case "create_custom_tool", "update_custom_tool", "create_mcp", "update_mcp", "create_skill", "update_skill_file", "set_finding_status":
+		return true
+	}
+	return false
 }
 
 var ErrAlreadyDecided = errors.New("approval already decided or does not exist; please refresh the list")

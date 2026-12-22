@@ -1779,6 +1779,20 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		e.touch(t.ID)
 		return true
 	}
+	if errors.Is(err, agent.ErrFailLoopDetected) || errors.Is(workCause, agent.ErrFailLoopDetected) {
+		var ferr *agent.FailLoopError
+		if !errors.As(err, &ferr) {
+			errors.As(workCause, &ferr)
+		}
+		workCancel(agent.AbortOperatorHandoff)
+		if perr := t.Store.SettleIntentClaim(intent.ID, token, "paused"); perr != nil {
+			log.Printf("[worker %s] task %s intent #%d failed to pause after failure loop: %v", name, t.ID, intent.ID, perr)
+		} else {
+			e.emitFailLoopOperatorHandoff(t, name, intent.ID, ferr)
+		}
+		e.touch(t.ID)
+		return true
+	}
 	// if a pause cancelled this run mid-flight, return the intent to the frontier
 	// so it is re-claimed on resume — the worker will resume the prior LLM
 	// conversation from its transcript instead of restarting from scratch.
@@ -1986,6 +2000,33 @@ func (e *Engine) statefulGuardForTask() *intercept.StatefulTargetGuard {
 
 func (e *Engine) emitPollLoopOperatorHandoff(t *Task, workerName string, intentID int64) {
 	q := "Repeated identical read-only polls detected (target state appears unchanged or waiting for an external reset). Please reset/restart the instance and reply with the new base URL or instructions to continue."
+	text := "OPERATOR INPUT REQUESTED: " + q + " (this intent is pausing; reply here to resume it with your answer)"
+	act := askOperatorActivity(text, nil, targetDerivedHosts(q, goalTargets(t.Goal)))
+	act.NodeID = &intentID
+	act.Worker = workerName
+	act.IsError = false
+	e.emitActivity(t, act)
+	e.emitActivity(t, db.Activity{
+		NodeID:  &intentID,
+		Worker:  workerName,
+		Kind:    "result",
+		IsError: false,
+		Summary: "(paused for operator input: " + agent.AbortOperatorHandoff.Short + "; waiting for operator reply)",
+		Detail:  agent.AbortOperatorHandoff.Text,
+	})
+}
+
+// emitFailLoopOperatorHandoff posts OPERATOR INPUT REQUESTED and the
+// non-error operator_handoff result after a worker kept repeating one
+// deterministically failing tool call. The caller invokes it only after the
+// fenced SettleIntentClaim("paused") succeeded, so a lost claim leaves no
+// phantom activity.
+func (e *Engine) emitFailLoopOperatorHandoff(t *Task, workerName string, intentID int64, ferr *agent.FailLoopError) {
+	subject := "a tool call"
+	if ferr != nil && ferr.Tool != "" {
+		subject = fmt.Sprintf("the %q tool call", ferr.Tool)
+	}
+	q := "Repeated identical failure detected: " + subject + " kept returning the same error for the same input, so retrying it again cannot change the outcome. Please reply with guidance to continue (skip that call, change approach, or confirm the intent is complete)."
 	text := "OPERATOR INPUT REQUESTED: " + q + " (this intent is pausing; reply here to resume it with your answer)"
 	act := askOperatorActivity(text, nil, targetDerivedHosts(q, goalTargets(t.Goal)))
 	act.NodeID = &intentID

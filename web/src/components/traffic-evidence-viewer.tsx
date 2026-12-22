@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { FindingTrafficDetail, TrafficDetail } from "@/lib/types";
+import { copyText } from "@/lib/utils";
 
 export function TrafficEvidenceViewer({
   findingId,
@@ -104,17 +105,43 @@ export function TrafficEvidenceViewer({
                       {t("Body {size} bytes", { size: detail[side].total.toLocaleString(intlLocale) })}
                       {detail[side].truncated ? ` · ${t("preview")}` : ""}
                     </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        void api
-                          .downloadFindingTrafficBody(findingId, detail.binding.id, side, contextTask)
-                          .catch((e: Error) => toast.error(e.message))
-                      }
-                    >
-                      {side === "request" ? t("Download full request body") : t("Download full response body")}
-                    </Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void api
+                            .findingTrafficRaw(findingId, detail.binding.id, side, contextTask)
+                            .then((raw) => copyText(raw))
+                            .then((ok) => (ok ? toast.success(t("Copied as Burp message")) : toast.error(t("Copy failed"))))
+                            .catch((e: Error) => toast.error(e.message))
+                        }
+                      >
+                        {t("Copy as Burp")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void api
+                            .downloadFindingTrafficRaw(findingId, detail.binding.id, side, contextTask)
+                            .catch((e: Error) => toast.error(e.message))
+                        }
+                      >
+                        {t("Download .http")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void api
+                            .downloadFindingTrafficBody(findingId, detail.binding.id, side, contextTask)
+                            .catch((e: Error) => toast.error(e.message))
+                        }
+                      >
+                        {side === "request" ? t("Download full request body") : t("Download full response body")}
+                      </Button>
+                    </div>
                   </div>
                   <HttpCodeBlock
                     raw={`${(side === "request" ? detail.binding.snapshot.req_head : detail.binding.snapshot.resp_head)?.trimEnd() ?? ""}\n\n${detail[side].content}`}

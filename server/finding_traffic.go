@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/agent"
@@ -88,6 +89,7 @@ func (s *Server) registerFindingTraffic(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+base+"/order", s.editFindingTraffic)
 	mux.HandleFunc("GET "+base+"/{binding_id}", s.getFindingTrafficDetail)
 	mux.HandleFunc("GET "+base+"/{binding_id}/body", s.getFindingTrafficBody)
+	mux.HandleFunc("GET "+base+"/{binding_id}/raw", s.getFindingTrafficRaw)
 }
 
 func evidenceError(w http.ResponseWriter, err error) {
@@ -363,6 +365,52 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, preview)
+}
+
+// getFindingTrafficRaw returns the complete raw HTTP message (head + body) for
+// one bound side, ready to paste into Burp Repeater. download=1 adds an
+// attachment filename ending in .http.
+func (s *Server) getFindingTrafficRaw(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.findingTrafficAccess(w, r, false)
+	if !ok {
+		return
+	}
+	bid, err := strconv.ParseInt(r.PathValue("binding_id"), 10, 64)
+	if err != nil || bid <= 0 {
+		writeErr(w, 400, "invalid binding id")
+		return
+	}
+	side := r.URL.Query().Get("side")
+	if side == "" {
+		side = "request"
+	}
+	if side != "request" && side != "response" {
+		writeErr(w, 400, "side must be request or response")
+		return
+	}
+	store := s.evidenceStore()
+	b, err := store.Binding(r.Context(), id, bid)
+	if err != nil {
+		evidenceError(w, err)
+		return
+	}
+	f, _, err := store.OpenBody(b.Snapshot, side)
+	if err != nil {
+		evidenceError(w, err)
+		return
+	}
+	defer f.Close()
+	head := b.Snapshot.ReqHead
+	if side == "response" {
+		head = b.Snapshot.RespHead
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"evidence-%d-%s.http\"", bid, side))
+	}
+	_, _ = io.WriteString(w, strings.TrimRight(head, "\r\n")+"\n\n")
+	_, _ = io.Copy(w, f)
 }
 
 func (s *Server) toolGetFindingTraffic() actool.CoreTool {

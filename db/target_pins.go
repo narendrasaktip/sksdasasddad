@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -267,6 +269,18 @@ func (d *DB) TargetRequestKey(id int64) (string, error) {
 // the row is not an open target request. If the pin cannot be written the row
 // stays pending.
 func (d *DB) ResolveTargetRequest(id int64, allowed bool, approver, remoteAddr string) (pin *TargetPin, ok bool, err error) {
+	return d.resolveTargetRequest(id, allowed, approver, remoteAddr, "human")
+}
+
+// ResolveTargetRequestTurbo approves an open target request on behalf of Turbo
+// mode: it pins the displayed addresses exactly as a human click does, with
+// decided_by recorded as turbo. Callers check the target stays inside the
+// operator-approved scope before calling.
+func (d *DB) ResolveTargetRequestTurbo(id int64) (pin *TargetPin, ok bool, err error) {
+	return d.resolveTargetRequest(id, true, "", "", "turbo")
+}
+
+func (d *DB) resolveTargetRequest(id int64, allowed bool, approver, remoteAddr, decidedBy string) (pin *TargetPin, ok bool, err error) {
 	tx, err := d.Begin()
 	if err != nil {
 		return nil, false, err
@@ -304,6 +318,9 @@ WHERE id=$1 AND status='pending' AND target_key IS NOT NULL FOR UPDATE`, id).Sca
 			return nil, false, err
 		}
 		status, action, reason = "allowed", "allow", "user approved the target; the displayed addresses were pinned"
+		if decidedBy == "turbo" {
+			reason = "Turbo mode auto-approved the target; the displayed addresses were pinned"
+		}
 		// A plain target request is host-level: no single call owns its result.
 		execution = "unknown"
 		if audit.MergedAsk && audit.Correlation == "exact" {
@@ -618,4 +635,44 @@ func (d *DB) seedTargetGateExemptionsV2() error {
 func digestOf(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+// TurboAllowsTarget reports whether Turbo mode may approve this target for the
+// task: the task is in Turbo mode and the host or one of its resolved IPs falls
+// inside the operator-approved, non-expanded task_scope entries.
+func (d *DB) TurboAllowsTarget(taskID int64, host string, resolvedIPs []string) bool {
+	if !d.TaskTurbo(taskID) {
+		return false
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	rows, err := d.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'') FROM task_scope
+WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, taskID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, domain, netStr string
+		if rows.Scan(&kind, &domain, &netStr) != nil {
+			continue
+		}
+		switch kind {
+		case "root_domain", "subdomain", "domain":
+			dom := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+			if dom != "" && host != "" && (host == dom || strings.HasSuffix(host, "."+dom)) {
+				return true
+			}
+		case "ip", "cidr":
+			pfx, perr := netip.ParsePrefix(netStr)
+			if perr != nil {
+				continue
+			}
+			for _, raw := range resolvedIPs {
+				if addr, aerr := netip.ParseAddr(strings.TrimSpace(raw)); aerr == nil && pfx.Contains(addr.Unmap()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

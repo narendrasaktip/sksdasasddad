@@ -120,7 +120,7 @@ func renderOverviewSections(data map[string]any, env dataEnvelope) string {
 	var agentCreds []map[string]any
 	for k, v := range data {
 		switch k {
-		case "task", "goals":
+		case "task", "goals", "authorized_scope":
 			operator[k] = v
 		case "hints":
 			hs, _ := v.([]map[string]any)

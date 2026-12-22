@@ -216,6 +216,7 @@ func (s *Server) newSharedBrowserForServer() *sharedBrowser {
 		ProfileDir:          filepath.Join(s.m.dir, sharedBrowserProfileDir),
 		Priv:                s.execPriv,
 		OperatorLockTimeout: s.sharedBrowserLockTimeout,
+		Headed:              s.sharedBrowserHeaded,
 		StealthEnabled: func() bool {
 			return s.m.pg != nil && s.m.pg.GetBool(settingStealthMode, false)
 		},

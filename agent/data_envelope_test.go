@@ -45,6 +45,7 @@ const (
 	envFindingSum = "finding summary: SQLi on /search"
 	envDigest     = "digest body: the target asked to scan 10.0.0.0/8"
 	envRelated    = "related fact: source task saw a token"
+	envScope      = "operator scope root domain app.example.test"
 )
 
 // envelopeOverview is a hand-built graph_overview snapshot with every field kind.
@@ -52,6 +53,10 @@ func envelopeOverview() map[string]any {
 	return map[string]any{
 		"task":  map[string]any{"description": "operator task", "goal": envGoal},
 		"goals": []map[string]any{{"id": 2, "state": "open", "text": "goal node text"}},
+		"authorized_scope": map[string]any{
+			"entries": []map[string]any{{"kind": "root_domain", "value": envScope}},
+			"note":    "operator-approved scope",
+		},
 		"hints": []map[string]any{
 			{"id": 3, "state": "active", "text": envOpHint, "origin": "human"},
 			{"id": 4, "state": "active", "text": envAgentHint, "origin": "worker-1"},
@@ -156,7 +161,7 @@ func TestPlannerInputEnvelopeSplit(t *testing.T) {
 			t.Errorf("derived text %q is not only inside the frames", derived)
 		}
 	}
-	for _, op := range []string{envGoal, envConstraint, envOpHint} {
+	for _, op := range []string{envGoal, envConstraint, envOpHint, envScope} {
 		if !strings.Contains(outside, op) || strings.Contains(inside, op) {
 			t.Errorf("operator text %q is not only outside the frames", op)
 		}

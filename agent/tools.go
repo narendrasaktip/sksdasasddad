@@ -585,6 +585,49 @@ func (t *ToolSet) graphOverview() actool.CoreTool {
 		})
 }
 
+// authorizedScopeOverview projects operator-approved, non-expanded task_scope
+// rows into the compact shape the planner sees. These rows are the same ones the
+// sandbox egress policy enforces (server/sandbox.go applyTaskScope), so the
+// planner's scope model matches what workers can actually reach.
+func authorizedScopeOverview(scopes []db.TaskScope) map[string]any {
+	entries := make([]map[string]any, 0, len(scopes))
+	seen := map[string]bool{}
+	for _, sc := range scopes {
+		if !sc.ApprovedByOperator || sc.Expanded {
+			continue
+		}
+		value := ""
+		if sc.Kind == "company" {
+			value = strings.TrimSpace(sc.CompanyName)
+		}
+		if value == "" {
+			value = strings.TrimSpace(sc.Domain)
+		}
+		if value == "" {
+			value = strings.TrimSpace(sc.Net)
+		}
+		if value == "" {
+			value = strings.TrimSpace(sc.Value)
+		}
+		if value == "" {
+			continue
+		}
+		key := sc.Kind + ":" + value
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		entries = append(entries, map[string]any{"kind": sc.Kind, "value": value})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	return map[string]any{
+		"entries": entries,
+		"note":    "operator-approved scope; hosts under these entries (including every subdomain of an approved root_domain) are in scope even when the goal text names only one host",
+	}
+}
+
 // graphOverviewData computes the distilled situational snapshot shared by the
 // graph_overview tool and the planner's wake-up prompt (which pre-injects it so
 // the model needn't spend a turn calling the tool — every plan round starts with
@@ -690,7 +733,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	} else {
 		out["paused_intents"] = compactIntents(paused, parentsOf, yieldsOf)
 		out["paused_intents_total"] = pausedTotal
-		out["paused_work_instruction"] = "Human-paused work must not be duplicated or silently resumed. If remaining work depends on it, report_planning_wait using its ID. A pause is not completion."
+		out["paused_work_instruction"] = "Human-paused work must not be duplicated or silently resumed. Do not stop for it while an independent in-scope direction remains: analyze alternatives and dispatch them. Only if all remaining work depends on it after that analysis, report_planning_wait using its ID and name the alternatives considered. A pause is not completion."
 	}
 	// done_intents_total: the total number of finished intents (done/blocked/exhausted),
 	// named in parallel with recent_done_intents — the latter is just its newest windowed
@@ -825,6 +868,18 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		out["cold_digests"] = cds // [{id, body, member_count}] — read body directly (§6.1)
 		if len(more) > 0 {
 			out["cold_digests_more"] = more // ids of truncated older digests; expand with expand_digest(id)
+		}
+	}
+	// Operator-approved scope the sandbox egress policy enforces. The planner needs
+	// this to know that an approved root_domain covers every subdomain, even when
+	// the goal text names only one host (e.g. www.example.com) and worker output
+	// later surfaces api.example.com. Without it the planner reports blocked on
+	// "operator scope extension" and stalls until a human adds an explicit hint.
+	if t.as != nil && t.taskID > 0 {
+		if scopes, err := t.as.ListTaskScope(t.taskID); err == nil {
+			if scope := authorizedScopeOverview(scopes); scope != nil {
+				out["authorized_scope"] = scope
+			}
 		}
 	}
 	// the original task (root) so the planner always has it, not just the

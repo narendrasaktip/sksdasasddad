@@ -14,6 +14,8 @@ func TestToolAssetDomainsCoverPackageSources(t *testing.T) {
 		"deb.debian.org", "security.debian.org",
 		"github.com", "codeload.github.com", "objects.githubusercontent.com",
 		"proxy.golang.org",
+		"www.google.com", "www.gstatic.com", "recaptcha.google.com",
+		"recaptcha.net", "challenges.cloudflare.com",
 	}
 	have := make(map[string]bool, len(toolAssetDomains))
 	for _, d := range toolAssetDomains {

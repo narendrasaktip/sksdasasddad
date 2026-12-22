@@ -131,9 +131,9 @@ func (d *DB) ResolveIntercept(id int64, status, action, reason, decidedBy string
 // audit keeps none.
 func (d *DB) ResolveInterceptBy(id int64, status, action, reason, decidedBy, approver, remoteAddr string) (bool, error) {
 	switch decidedBy {
-	case "human", "rule", "model", "system":
+	case "human", "rule", "model", "system", "turbo":
 	default:
-		return false, fmt.Errorf("decided_by must be human, rule, model or system, got %q", decidedBy)
+		return false, fmt.Errorf("decided_by must be human, rule, model, system or turbo, got %q", decidedBy)
 	}
 	execution := "not_executed"
 	if action == "allow" {

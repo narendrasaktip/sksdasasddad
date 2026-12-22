@@ -1759,3 +1759,6 @@ CREATE TABLE IF NOT EXISTS sec_threat_indicators (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_threat_indicators_active
     ON sec_threat_indicators(tenant_id, type, status);
+
+-- Per-task Turbo mode: auto-approve classic interception asks.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS turbo BOOLEAN NOT NULL DEFAULT false;

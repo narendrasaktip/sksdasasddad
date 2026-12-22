@@ -103,6 +103,7 @@ function StatCard({
 
 export function OverviewTab({ taskId }: { taskId: string }) {
   const [task, setTask] = React.useState<Task | null>(null);
+  const [turboBusy, setTurboBusy] = React.useState(false);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
@@ -430,6 +431,17 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 },
   );
 
+  const toggleTurbo = async (enabled: boolean) => {
+    if (!task || turboBusy) return;
+    setTurboBusy(true);
+    try {
+      const updated = await api.updateTask(taskId, { turbo: enabled });
+      setTask(updated);
+    } finally {
+      setTurboBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       {/* Original task description and goal (as filled in at creation), pinned at the top for reference. */}
@@ -447,6 +459,19 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <div className="flex flex-col gap-1.5">
             <div className="text-xs font-medium text-muted-foreground">{t("Goal")}</div>
             <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-md border p-3 sm:col-span-2">
+            <div>
+              <div className="text-sm font-medium">{t("Turbo mode")}</div>
+              <div className="text-xs text-muted-foreground">
+                {t("Auto-approve interception asks and in-scope target requests; deny rules and persistent changes still wait for a human.")}
+              </div>
+            </div>
+            <Switch
+              checked={Boolean(task?.turbo)}
+              disabled={!task || turboBusy}
+              onCheckedChange={(checked) => void toggleTurbo(checked === true)}
+            />
           </div>
         </CardContent>
       </Card>

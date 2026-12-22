@@ -23,6 +23,7 @@ import {
   ArrowUpIcon,
   ChevronRightIcon,
   EyeIcon,
+  FileTextIcon,
   FolderInputIcon,
   GripVerticalIcon,
   Loader2Icon,
@@ -122,6 +123,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
+import { combinedReportFilename, combineTaskReports, type TaskReportMode } from "@/lib/combined-report";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
@@ -948,6 +950,7 @@ export default function TasksPage() {
                       }
                     />
                   )}
+                  <BulkReportDialog tasks={selectedTasks} />
                   <MoveTasksCategoryDialog
                     categories={categories}
                     count={selectedIds.size}
@@ -2494,6 +2497,120 @@ function MoveTasksCategoryDialog({
           >
             {moving && <Spinner data-icon="inline-start" />}
             {t("Move")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// BulkReportDialog fetches one report per selected task and downloads a single
+// combined Markdown file. Tasks run serially like bulk delete to avoid hammering
+// the backend; a failed task is reported without discarding the rest.
+function BulkReportDialog({ tasks }: { tasks: Task[] }) {
+  const [open, setOpen] = React.useState(false);
+  const [mode, setMode] = React.useState<TaskReportMode>("finding");
+  const [generating, setGenerating] = React.useState(false);
+
+  const handleOpenChange = (next: boolean) => {
+    if (generating) return;
+    setOpen(next);
+    if (next) setMode("finding");
+  };
+
+  const generate = async () => {
+    if (tasks.length === 0 || generating) return;
+    setGenerating(true);
+    const entries: { task: Task; markdown: string }[] = [];
+    const failed: { id: string; message: string }[] = [];
+    for (const task of tasks) {
+      try {
+        entries.push({ task, markdown: await api.report(task.id, mode) });
+      } catch (error) {
+        failed.push({ id: task.id, message: (error as Error).message });
+      }
+    }
+    setGenerating(false);
+    if (entries.length > 0) {
+      const generatedAt = new Date();
+      const blob = new Blob([combineTaskReports(entries, mode, generatedAt)], {
+        type: "text/markdown;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = combinedReportFilename(mode, entries.length, generatedAt);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(t("Combined report downloaded for {count} tasks", { count: entries.length }));
+      setOpen(false);
+    }
+    if (failed.length > 0) {
+      const details = failed
+        .slice(0, 3)
+        .map((item) => `#${item.id} (${item.message})`)
+        .join("; ");
+      toast.error(
+        failed.length > 3
+          ? t("{count} tasks could not be included: {details} and more", { count: failed.length, details })
+          : t("{count} tasks could not be included: {details}", { count: failed.length, details }),
+      );
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline">
+          <FileTextIcon data-icon="inline-start" /> {t("Create report")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Create report for {count} selected tasks", { count: tasks.length })}</DialogTitle>
+          <DialogDescription>
+            {t("All selected task reports are combined into one downloadable Markdown file.")}
+          </DialogDescription>
+        </DialogHeader>
+        <Field>
+          <FieldLabel>{t("Report type")}</FieldLabel>
+          <div className="flex w-fit rounded-md border p-0.5">
+            <Button
+              size="sm"
+              variant={mode === "finding" ? "secondary" : "ghost"}
+              className="h-7 px-3 text-xs"
+              disabled={generating}
+              onClick={() => setMode("finding")}
+            >
+              {t("Findings report")}
+            </Button>
+            <Button
+              size="sm"
+              variant={mode === "full" ? "secondary" : "ghost"}
+              className="h-7 px-3 text-xs"
+              disabled={generating}
+              onClick={() => setMode("full")}
+            >
+              {t("Full report")}
+            </Button>
+          </div>
+          <FieldDescription>
+            {mode === "full"
+              ? t("Includes the full exploration context, goals, intents, facts and coverage.")
+              : t("Includes confirmed findings with evidence only.")}
+          </FieldDescription>
+        </Field>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={generating}>
+              {t("Cancel")}
+            </Button>
+          </DialogClose>
+          <Button disabled={generating || tasks.length === 0} onClick={() => void generate()}>
+            {generating && <Spinner data-icon="inline-start" />}
+            {generating ? t("Generating…") : t("Download Markdown")}
           </Button>
         </DialogFooter>
       </DialogContent>

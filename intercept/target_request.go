@@ -274,6 +274,14 @@ func (i *Interceptor) openTargetRequest(ctx context.Context, ref db.TargetScopeR
 		// Call-bound like a classic ask: the result of this call belongs to the row.
 		i.bindResult(ctx, id, audit)
 	}
+	// Turbo mode approves a target request only when the task is in Turbo AND
+	// the target falls inside the operator-approved task scope; everything else
+	// stays open for a human.
+	if ref.TaskID > 0 && i.db.TurboAllowsTarget(ref.TaskID, t.Host, t.ResolvedIPs) {
+		if _, ok, err := i.db.ResolveTargetRequestTurbo(id); err == nil && ok {
+			i.pending.resolve(id, true)
+		}
+	}
 	detail, _ := json.Marshal(map[string]any{
 		"pending_id": id,
 		"tool":       toolName,

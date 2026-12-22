@@ -77,9 +77,9 @@ func (p *planningProvider) Stream(ctx context.Context, req llm.CompletionRequest
 }
 
 func (t *ToolSet) reportPlanningWait() actool.CoreTool {
-	return t.writeExpTool("report_planning_wait", "When no ready work remains, report why ALL remaining useful steps depend on specific existing prerequisites. Cite same-task running/paused/delayed/blocked intents, or confirmed blocked facts with evidence and revisit_condition. This records a wait only, never goal completion; ordinary prose is insufficient.", obj(map[string]any{
+	return t.writeExpTool("report_planning_wait", "When no ready work remains, report why ALL remaining useful steps depend on specific existing prerequisites. Cite same-task running/paused/delayed/blocked intents, or confirmed blocked facts with evidence and revisit_condition. Do not call this merely because a worker or intent is waiting for operator input (ask_operator, CAPTCHA/OTP/token, operator approval/scope confirmation): first analyze all facts/assets and dispatch any genuinely independent in-scope alternative direction. This records a wait only, never goal completion; ordinary prose is insufficient.", obj(map[string]any{
 		"prerequisite_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "minItems": 1, "maxItems": 32},
-		"reason":           str("Explain which unmet goal needs each cited prerequisite and why no independent authorized step can run now."),
+		"reason":           str("Explain which unmet goal needs each cited prerequisite, which alternative approaches were considered, and why no independent authorized step can run now."),
 	}, "prerequisite_ids", "reason"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var w planningWait
 		if err := json.Unmarshal(in, &w); err != nil {
@@ -253,6 +253,8 @@ Large-graph planning contract:
 - Open goals take precedence over recent met goals. Use list_goals pagination when open_goals_total exceeds the visible list.
 - planning_continuations and list_planning_continuations search old checkpoints and blocker facts beyond recent windows. Read node_detail and validate current relevance before continuing; a candidate is not permission to repeat work.
 - Round acceptance: when an unmet goal has no ready/running work, dispatch useful authorized non-duplicate work or call report_planning_wait with existing prerequisite IDs. A normal response alone is not progress. Never duplicate paused or scheduled work to satisfy a dispatch count.
+- While any goal is unmet and the task is running (not paused, not budget/deadline exhausted, no wrap-up), keep searching for all possibilities to reach the goal: synthesize new hypotheses, untested in-scope assets/endpoints/parameters, deeper chains from facts, alternate mechanisms/classes, and re-check weak negatives; dispatch independent non-duplicate directions. Do not conclude the round with only "covered by running work" or a wait.
+- A worker/intent waiting for operator input (ask_operator, CAPTCHA/OTP/token, approval, scope confirmation) is not a reason to stop while independent in-scope work remains: analyze all possibilities, find another approach or different logic, and dispatch it. Only report_planning_wait on an operator-wait prerequisite after naming the alternatives considered and why none can run.
 - If all remaining steps depend on a real prerequisite, explain why no independent step is available. Waiting never proves completion. Do not mark an unmet goal done to end a round.
 - Record incomplete work with checkpoint, and externally blocked work with evidence and revisit_condition. Budget exhaustion is incomplete work, not a negative result. The planner dispatches remaining execution through add_intent.
 `
