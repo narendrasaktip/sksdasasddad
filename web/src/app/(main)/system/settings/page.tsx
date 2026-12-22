@@ -5,6 +5,7 @@ import * as React from "react";
 import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { t } from "@/i18n";
+import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
 import type { Settings } from "@/lib/types";
@@ -119,6 +120,18 @@ export default function SystemSettingsPage() {
   const [proxyInput, setProxyInput] = React.useState("");
   const [savingProxy, setSavingProxy] = React.useState(false);
   const [globalProxyInput, setGlobalProxyInput] = React.useState("");
+  const [globalProxySaved, setGlobalProxySaved] = React.useState("");
+  const [globalProxySet, setGlobalProxySet] = React.useState(false);
+  const [webSearchProxySet, setWebSearchProxySet] = React.useState(false);
+  const [savedWebSearchProxy, setSavedWebSearchProxy] = React.useState("");
+  const [proxyLive, setProxyLive] = React.useState<{
+    ok: boolean;
+    ok_count: number;
+    total: number;
+    checked_at?: string;
+    stale?: boolean;
+    results: { proxy: string; ok: boolean; latency_ms?: number; error?: string; checked_at?: string }[];
+  } | null>(null);
   const [savingGlobalProxy, setSavingGlobalProxy] = React.useState(false);
   const [testingGlobalProxy, setTestingGlobalProxy] = React.useState(false);
   const [globalProxyTestTarget, setGlobalProxyTestTarget] = React.useState("");
@@ -151,7 +164,11 @@ export default function SystemSettingsPage() {
     setSkillKeySet(s.skill_api_keys_set ?? {});
     setCaptchaProvider(s.captcha_solver_provider ?? "");
     setProxyInput(s.web_search_proxy ?? "");
+    setSavedWebSearchProxy(s.web_search_proxy ?? "");
+    setWebSearchProxySet(s.web_search_proxy_set ?? Boolean((s.web_search_proxy ?? "").trim()));
     setGlobalProxyInput(s.global_proxy ?? "");
+    setGlobalProxySaved(s.global_proxy ?? "");
+    setGlobalProxySet(s.global_proxy_set ?? Boolean((s.global_proxy ?? "").trim()));
     setPyInterp(s.python_interpreter ?? "");
     setWorkers(String(s.workers ?? 5));
     setInjectPlanner(s.constraints_inject_planner !== false);
@@ -212,7 +229,7 @@ export default function SystemSettingsPage() {
       api
         .globalProxyStatus()
         .then((r) => {
-          if (active && r.results?.length) setGlobalProxyResults(r.results);
+          if (active) setProxyLive(r);
         })
         .catch(() => undefined);
     };
@@ -783,23 +800,68 @@ export default function SystemSettingsPage() {
                     {testingGlobalProxy ? t("Testing…") : t("Test")}
                   </Button>
                 </div>
-                {globalProxyResults && (
-                  <ul className="max-h-56 overflow-auto rounded-md border p-2 font-mono text-xs">
-                    {globalProxyResults.map((r) => (
-                      <li key={r.proxy} className={r.ok ? "text-emerald-600" : "text-destructive"}>
-                        {r.ok ? "OK   " : "FAIL "}
-                        {r.proxy}
-                        {typeof r.latency_ms === "number" ? ` (${r.latency_ms}ms)` : ""}
-                        {r.error ? ` — ${r.error}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-muted-foreground text-xs">
-                  {globalProxyInput.trim()
-                    ? t("Configured · all target traffic egresses through this proxy")
-                    : t("Not configured · target traffic egresses directly")}
-                </p>
+                {(() => {
+                  const dirty = loaded && globalProxyInput !== globalProxySaved;
+                  const active = globalProxySet;
+                  const healthy = proxyLive?.ok_count ?? 0;
+                  const total = proxyLive?.total ?? 0;
+                  let label = t("Direct connection — no global proxy active");
+                  let tone = "border-muted text-muted-foreground";
+                  if (active) {
+                    if (!proxyLive) {
+                      label = t("Global proxy configured · health check pending");
+                    } else if (proxyLive.stale) {
+                      label = t("Saved global proxy changed — health check pending for current config");
+                      tone = "border-amber-500/40 text-amber-600 dark:text-amber-400";
+                    } else if (healthy > 0) {
+                      label = t("Global proxy active · {ok}/{total} healthy", { ok: healthy, total });
+                      tone = "border-emerald-500/40 text-emerald-600 dark:text-emerald-400";
+                    } else {
+                      label = t("Global proxy configured but no healthy upstream — failed entries are skipped");
+                      tone = "border-destructive/40 text-destructive";
+                    }
+                  }
+                  return (
+                    <div className="flex flex-col gap-2">
+                      <div className={`flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs ${tone}`}>
+                        <span className="font-medium">{label}</span>
+                        {dirty && <Badge variant="outline">{t("Unsaved changes")}</Badge>}
+                      </div>
+                      {active && proxyLive && (
+                        <div className="flex flex-col gap-1">
+                          <div className="text-xs font-medium text-muted-foreground">{t("Live proxy health (updates automatically)")}</div>
+                          <ul className="max-h-56 overflow-auto rounded-md border p-2 font-mono text-xs">
+                            {proxyLive.results.map((r) => (
+                              <li key={r.proxy} className={r.ok ? "text-emerald-600" : "text-destructive"}>
+                                {r.ok ? t("ACTIVE (healthy)") : t("INACTIVE (unhealthy)")} · {r.proxy}
+                                {typeof r.latency_ms === "number" ? ` (${r.latency_ms}ms)` : ""}
+                                {r.error ? ` — ${r.error}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="text-muted-foreground text-xs">
+                            {t("Healthy proxies rotate; failed entries are skipped.")}
+                            {proxyLive.checked_at ? ` · ${t("checked at {time}", { time: new Date(proxyLive.checked_at).toLocaleString(intlLocale) })}` : ""}
+                          </p>
+                        </div>
+                      )}
+                      {globalProxyResults && (
+                        <div className="flex flex-col gap-1">
+                          <div className="text-xs font-medium text-muted-foreground">{t("Manual test results")}</div>
+                          <ul className="max-h-56 overflow-auto rounded-md border p-2 font-mono text-xs">
+                            {globalProxyResults.map((r) => (
+                              <li key={r.proxy} className={r.ok ? "text-emerald-600" : "text-destructive"}>
+                                {r.ok ? t("ACTIVE (healthy)") : t("INACTIVE (unhealthy)")} · {r.proxy}
+                                {typeof r.latency_ms === "number" ? ` (${r.latency_ms}ms)` : ""}
+                                {r.error ? ` — ${r.error}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
 
@@ -1036,6 +1098,16 @@ export default function SystemSettingsPage() {
                         "A dedicated egress proxy used only to reach search endpoints (VPN/SOCKS etc.). Leave it empty to reuse the global proxy. Unrelated to the traffic-recording MITM proxy.",
                       )}
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs">
+                      <span className="font-medium">
+                        {webSearchProxySet
+                          ? t("Search proxy active (dedicated)")
+                          : globalProxySet
+                            ? t("No dedicated search proxy — using global proxy")
+                            : t("Direct connection — no search proxy")}
+                      </span>
+                      {loaded && proxyInput !== savedWebSearchProxy && <Badge variant="outline">{t("Unsaved changes")}</Badge>}
+                    </div>
                   </div>
                 )}
 

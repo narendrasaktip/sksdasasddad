@@ -1267,7 +1267,11 @@ export default function LLMPage() {
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 pl-6 text-muted-foreground text-xs">
                       {p.api_key_hint && <span>{p.api_key_hint}</span>}
                       <span>{t("{rps}/s · {rpm}/min", { rps: p.rate_per_second, rpm: p.rate_per_minute })}</span>
-                      {p.proxy && <span className="truncate">{t("Proxy {proxy}", { proxy: p.proxy })}</span>}
+                      {p.proxy ? (
+                        <span className="truncate">{t("Proxy {proxy}", { proxy: p.proxy })}</span>
+                      ) : (
+                        <span>{t("No proxy · direct")}</span>
+                      )}
                       {p.reasoning_effort && (
                         <span>
                           {t("Thinking {effort}", {

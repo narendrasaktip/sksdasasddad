@@ -3159,5 +3159,20 @@
   "Remove relation": "Hapus relasi",
   "No related targets yet.": "Belum ada target terkait.",
   "related domain, e.g. reseller.example.com": "domain terkait, mis. reseller.example.com",
-  "Add relation": "Tambah relasi"
+  "Add relation": "Tambah relasi",
+  "Direct connection — no global proxy active": "Koneksi langsung — tidak ada global proxy aktif",
+  "Global proxy configured · health check pending": "Global proxy terkonfigurasi · cek kesehatan tertunda",
+  "Saved global proxy changed — health check pending for current config": "Global proxy tersimpan berubah — cek kesehatan tertunda untuk konfigurasi saat ini",
+  "Global proxy active · {ok}/{total} healthy": "Global proxy aktif · {ok}/{total} sehat",
+  "Global proxy configured but no healthy upstream — failed entries are skipped": "Global proxy terkonfigurasi tapi tidak ada upstream sehat — entri gagal dilewati",
+  "Live proxy health (updates automatically)": "Kesehatan proxy langsung (update otomatis)",
+  "ACTIVE (healthy)": "AKTIF (sehat)",
+  "INACTIVE (unhealthy)": "NONAKTIF (tidak sehat)",
+  "Healthy proxies rotate; failed entries are skipped.": "Proxy sehat dirotasi; entri gagal dilewati.",
+  "checked at {time}": "dicek pada {time}",
+  "Manual test results": "Hasil tes manual",
+  "Search proxy active (dedicated)": "Proxy pencarian aktif (khusus)",
+  "No dedicated search proxy — using global proxy": "Tidak ada proxy pencarian khusus — memakai global proxy",
+  "Direct connection — no search proxy": "Koneksi langsung — tanpa proxy pencarian",
+  "No proxy · direct": "Tanpa proxy · langsung"
 }
