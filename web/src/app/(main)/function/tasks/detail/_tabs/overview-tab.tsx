@@ -50,6 +50,7 @@ import type {
   TaskGoal,
   TaskNode,
   TaskProfile,
+  TargetRelation,
   TaskScopeRow,
 } from "@/lib/types";
 
@@ -114,6 +115,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [profile, setProfile] = React.useState<TaskProfile | null>(null);
   const [patterns, setPatterns] = React.useState<PatternCard[]>([]);
   const [patternBusy, setPatternBusy] = React.useState("");
+  const [relations, setRelations] = React.useState<TargetRelation[]>([]);
+  const [relDomain, setRelDomain] = React.useState("");
+  const [relKind, setRelKind] = React.useState("reseller_of");
+  const [relBusy, setRelBusy] = React.useState(false);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
@@ -372,6 +377,14 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         setProfile(null);
         setPatterns([]);
       });
+    api
+      .taskRelations(taskId)
+      .then((r) => {
+        if (active) setRelations(r);
+      })
+      .catch(() => {
+        if (active) setRelations([]);
+      });
     return () => {
       active = false;
     };
@@ -472,6 +485,35 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       toast.error((e as Error).message);
     } finally {
       setPatternBusy("");
+    }
+  };
+
+  const addRelation = async () => {
+    const domain = relDomain.trim().toLowerCase();
+    if (!domain || relBusy) return;
+    setRelBusy(true);
+    try {
+      await api.addTaskRelation(taskId, { related_domain: domain, relation: relKind });
+      setRelDomain("");
+      setRelations(await api.taskRelations(taskId));
+      toast.success(t("Related target added"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setRelBusy(false);
+    }
+  };
+
+  const removeRelation = async (rid: number) => {
+    if (relBusy) return;
+    setRelBusy(true);
+    try {
+      await api.deleteTaskRelation(taskId, rid);
+      setRelations(await api.taskRelations(taskId));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setRelBusy(false);
     }
   };
 
@@ -602,6 +644,56 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             ) : (
               <p className="text-muted-foreground text-xs">{t("No related patterns yet.")}</p>
             )}
+          </div>
+          <div className="flex flex-col gap-2 border-t pt-3">
+            <div className="text-xs font-medium text-muted-foreground">{t("Related targets (reseller / upstream / shared backend)")}</div>
+            {relations.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {relations.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+                    <Badge variant="outline">{r.relation}</Badge>
+                    <span className="font-mono">{r.related_domain || (r.related_task_id ? `#${r.related_task_id}` : "—")}</span>
+                    {r.confidence && <span className="text-muted-foreground">{r.confidence}</span>}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="ml-auto size-5"
+                      disabled={relBusy}
+                      onClick={() => void removeRelation(r.id)}
+                      title={t("Remove relation")}
+                    >
+                      <XIcon className="size-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-xs">{t("No related targets yet.")}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                className="h-7 min-w-44 flex-1 text-xs"
+                placeholder={t("related domain, e.g. reseller.example.com")}
+                value={relDomain}
+                onChange={(e) => setRelDomain(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void addRelation();
+                }}
+                disabled={relBusy}
+              />
+              <NativeSelect value={relKind} onChange={(e) => setRelKind(e.target.value)} disabled={relBusy}>
+                <NativeSelectOption value="reseller_of">reseller_of</NativeSelectOption>
+                <NativeSelectOption value="upstream_of">upstream_of</NativeSelectOption>
+                <NativeSelectOption value="shared_backend">shared_backend</NativeSelectOption>
+                <NativeSelectOption value="shared_payment">shared_payment</NativeSelectOption>
+                <NativeSelectOption value="shared_auth">shared_auth</NativeSelectOption>
+                <NativeSelectOption value="similar_platform">similar_platform</NativeSelectOption>
+                <NativeSelectOption value="other">other</NativeSelectOption>
+              </NativeSelect>
+              <Button size="sm" variant="outline" disabled={relBusy || !relDomain.trim()} onClick={() => void addRelation()}>
+                {t("Add relation")}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

@@ -65,6 +65,17 @@ export interface TaskProfile {
   source?: string;
 }
 
+export interface TargetRelation {
+  id: number;
+  task_id: number;
+  related_task_id?: number;
+  related_domain?: string;
+  relation: string;
+  confidence?: string;
+  evidence?: string;
+  approved_by_operator?: boolean;
+}
+
 export interface PatternCard {
   pattern_key: string;
   vulnclass: string;

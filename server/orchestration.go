@@ -1101,7 +1101,7 @@ type promptReseedStore interface {
 }
 
 const (
-	plannerPromptReseedFlag = "planner_prompt_compact_realistic_v9"
+	plannerPromptReseedFlag = "planner_prompt_compact_realistic_v10"
 	workerPromptReseedFlag  = "worker_prompt_compact_v8"
 )
 

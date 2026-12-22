@@ -108,6 +108,7 @@ import type {
   TaskRotationState,
   TaskScopeRow,
   PatternCard,
+  TargetRelation,
   TaskProfile,
   TaskTemplate,
   TokenTotal,
@@ -378,6 +379,11 @@ export const api = {
       task_ids: taskIds,
       category_id: categoryId ?? null,
     }),
+  taskRelations: (id: string) =>
+    get<{ relations: TargetRelation[] }>(`/tasks/${id}/relations`).then((r) => arr(r.relations)),
+  addTaskRelation: (id: string, input: { related_domain?: string; related_task_id?: number; relation: string; evidence?: string }) =>
+    post<TargetRelation>(`/tasks/${id}/relations`, input),
+  deleteTaskRelation: (id: string, rid: number) => del<{ deleted: number }>(`/tasks/${id}/relations/${rid}`),
   taskProfile: (id: string) =>
     get<{ profile: TaskProfile; patterns: PatternCard[] }>(`/tasks/${id}/profile`).then((r) => ({
       profile: r.profile,

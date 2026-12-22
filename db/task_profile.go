@@ -168,6 +168,7 @@ type PatternCard struct {
 	Oracle           string   `json:"oracle,omitempty"`
 	Pitfalls         string   `json:"pitfalls,omitempty"`
 	Confidence       string   `json:"confidence,omitempty"`
+	Relation         string   `json:"relation,omitempty"`
 	SuccessCount     int      `json:"success_count"`
 	FailCount        int      `json:"fail_count"`
 	SourceTaskID     int64    `json:"source_task_id"`
@@ -291,6 +292,11 @@ ORDER BY f.id DESC LIMIT 200`, taskID)
 			continue
 		}
 		score := 0
+		relation := d.TargetRelationForTasks(taskID, tid)
+		card.Relation = relation
+		if relation != "" {
+			score += 3
+		}
 		if profile.BusinessCategory != "" && card.BusinessCategory == profile.BusinessCategory && profile.BusinessCategory != "general" {
 			score += 2
 		}

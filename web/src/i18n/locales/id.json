@@ -3153,5 +3153,11 @@
   "Disable profile": "Nonaktifkan profil",
   "Enable profile": "Aktifkan profil",
   "Profile disabled: {name}": "Profil dinonaktifkan: {name}",
-  "Profile enabled: {name}": "Profil diaktifkan: {name}"
+  "Profile enabled: {name}": "Profil diaktifkan: {name}",
+  "Related target added": "Target terkait ditambahkan",
+  "Related targets (reseller / upstream / shared backend)": "Target terkait (reseller / upstream / shared backend)",
+  "Remove relation": "Hapus relasi",
+  "No related targets yet.": "Belum ada target terkait.",
+  "related domain, e.g. reseller.example.com": "domain terkait, mis. reseller.example.com",
+  "Add relation": "Tambah relasi"
 }

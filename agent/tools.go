@@ -893,6 +893,9 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 			if patterns, err := storeDB.RelatedPatternCards(t.taskID, 8); err == nil && len(patterns) > 0 {
 				out["related_patterns"] = patterns
 			}
+			if relations, err := storeDB.ListTargetRelations(t.taskID); err == nil && len(relations) > 0 {
+				out["related_targets"] = relations
+			}
 		}
 	}
 	// the original task (root) so the planner always has it, not just the
