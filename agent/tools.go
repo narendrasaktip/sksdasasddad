@@ -882,6 +882,19 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 			}
 		}
 	}
+	// Target profile + related technique patterns learned from verified findings
+	// of other tasks. Both are read-only context: scope authorization still
+	// comes only from task_scope and the target gate.
+	if t.ts != nil && t.taskID > 0 {
+		if storeDB := t.ts.DB(); storeDB != nil {
+			if profile, err := storeDB.EnsureTaskProfile(t.taskID); err == nil {
+				out["target_profile"] = profile
+			}
+			if patterns, err := storeDB.RelatedPatternCards(t.taskID, 8); err == nil && len(patterns) > 0 {
+				out["related_patterns"] = patterns
+			}
+		}
+	}
 	// the original task (root) so the planner always has it, not just the
 	// decomposed goals.
 	if description, goal, err := t.ts.Root(); err == nil {

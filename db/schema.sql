@@ -1762,3 +1762,10 @@ CREATE INDEX IF NOT EXISTS idx_sec_threat_indicators_active
 
 -- Per-task Turbo mode: auto-approve classic interception asks.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS turbo BOOLEAN NOT NULL DEFAULT false;
+
+-- Auto-derived target profile used by cross-task technique/pattern retrieval.
+CREATE TABLE IF NOT EXISTS task_profiles (
+    task_id BIGINT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    profile JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

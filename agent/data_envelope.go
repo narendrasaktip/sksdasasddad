@@ -77,7 +77,7 @@ func FrameTriggerData(content string) string {
 
 // overviewDerivedFields are the graph_overview keys whose content is derived
 // from agent or target text; renderOverviewSections frames each of them.
-var overviewDerivedFields = []string{"recent_facts", "finding_list", "cold_digests", "related_tasks", "planning_continuations"}
+var overviewDerivedFields = []string{"recent_facts", "finding_list", "cold_digests", "related_tasks", "planning_continuations", "related_patterns"}
 
 // intentSummaryKeys are the graph_overview intent lists whose summary is written
 // by a planner: the structured fields stay in the plain JSON, every summary goes
@@ -120,7 +120,7 @@ func renderOverviewSections(data map[string]any, env dataEnvelope) string {
 	var agentCreds []map[string]any
 	for k, v := range data {
 		switch k {
-		case "task", "goals", "authorized_scope":
+		case "task", "goals", "authorized_scope", "target_profile":
 			operator[k] = v
 		case "hints":
 			hs, _ := v.([]map[string]any)
