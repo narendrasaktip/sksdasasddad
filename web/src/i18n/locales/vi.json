@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Kiểm tra năng lực đạt ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Kiểm tra năng lực: {ok}/{total} đạt",
   "Capability test error: {error}": "Lỗi kiểm tra năng lực: {error}",
-  "Test capabilities": "Kiểm tra năng lực"
+  "Test capabilities": "Kiểm tra năng lực",
+  "Disable profile": "Tắt hồ sơ",
+  "Enable profile": "Bật hồ sơ",
+  "Profile disabled: {name}": "Đã tắt hồ sơ: {name}",
+  "Profile enabled: {name}": "Đã bật hồ sơ: {name}"
 }

@@ -802,7 +802,7 @@
   "Digest interval (minutes)": "Intervalo de resumen (minutos)",
   "Directory created": "Directorio creado",
   "Disable word wrap": "Desactivar ajuste de línea",
-  "Disabled": "Desactivada",
+  "Disabled": "Deshabilitado",
   "Disabled automatic agent traffic binding": "Se desactivó la asociación automática de tráfico del agente",
   "Disabled noa context compaction (built-in compaction restored)": "Se desactivó la compactación de contexto noa (se restauró la compactación integrada)",
   "Discard unsaved changes?": "¿Descartar los cambios sin guardar?",
@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Pruebas de capacidad superadas ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Pruebas de capacidad: {ok}/{total} superadas",
   "Capability test error: {error}": "Error en la prueba de capacidad: {error}",
-  "Test capabilities": "Probar capacidades"
+  "Test capabilities": "Probar capacidades",
+  "Disable profile": "Deshabilitar perfil",
+  "Enable profile": "Habilitar perfil",
+  "Profile disabled: {name}": "Perfil deshabilitado: {name}",
+  "Profile enabled: {name}": "Perfil habilitado: {name}"
 }

@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "能力测试通过（{ok}/{total}）",
   "Capability tests: {ok}/{total} passed": "能力测试：{ok}/{total} 通过",
   "Capability test error: {error}": "能力测试错误：{error}",
-  "Test capabilities": "测试能力"
+  "Test capabilities": "测试能力",
+  "Disable profile": "禁用配置",
+  "Enable profile": "启用配置",
+  "Profile disabled: {name}": "已禁用配置：{name}",
+  "Profile enabled: {name}": "已启用配置：{name}"
 }

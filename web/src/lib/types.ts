@@ -1292,6 +1292,8 @@ export interface LLMProfile {
   priority?: number;
   // true = not a failover target (still usable via explicit agent/task binding).
   pool_exclude?: boolean;
+  // true = excluded from active selection and failover pool; stays listed for editing.
+  disabled?: boolean;
   // true (default) = streaming (SSE) | false = genuinely non-streaming (stream:false, one-shot response).
   streaming?: boolean;
   // Cost ledger: EUR per 1M tokens (0/absent = unset).

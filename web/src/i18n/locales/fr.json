@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Tests de capacités réussis ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Tests de capacités : {ok}/{total} réussis",
   "Capability test error: {error}": "Erreur du test de capacités : {error}",
-  "Test capabilities": "Tester les capacités"
+  "Test capabilities": "Tester les capacités",
+  "Disable profile": "Désactiver le profil",
+  "Enable profile": "Activer le profil",
+  "Profile disabled: {name}": "Profil désactivé : {name}",
+  "Profile enabled: {name}": "Profil activé : {name}"
 }

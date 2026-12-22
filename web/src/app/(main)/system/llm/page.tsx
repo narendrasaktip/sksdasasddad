@@ -7,6 +7,7 @@ import {
   Loader2Icon,
   PlugZapIcon,
   PlusIcon,
+  PowerIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
@@ -1162,6 +1163,17 @@ export default function LLMPage() {
     }
   }
 
+  async function toggleDisabled(p: LLMProfile) {
+    const next = !p.disabled;
+    try {
+      await api.setLLMProfileDisabled(p.id, next);
+      toast.success(next ? t("Profile disabled: {name}", { name: p.name }) : t("Profile enabled: {name}", { name: p.name }));
+      await load();
+    } catch (e) {
+      toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+    }
+  }
+
   async function duplicate(p: LLMProfile) {
     try {
       await api.duplicateLLMProfile(p.id);
@@ -1226,6 +1238,7 @@ export default function LLMPage() {
                   className={cn(
                     "cursor-pointer gap-0 py-4 outline-none transition-colors hover:border-foreground/30",
                     p.is_default && "border-amber-400/50 bg-amber-400/5",
+                    p.disabled && "opacity-60",
                   )}
                 >
                   <CardContent className="grid gap-2 px-4">
@@ -1242,6 +1255,7 @@ export default function LLMPage() {
                           <Badge variant="outline" className="uppercase" lang="en">
                             {p.format}
                           </Badge>
+                          {p.disabled && <Badge variant="destructive">{t("Disabled")}</Badge>}
                           <Badge variant="outline" className={cn("ml-auto", h.cls)} title={h.hint}>
                             {h.label}
                           </Badge>
@@ -1276,13 +1290,25 @@ export default function LLMPage() {
                         size="sm"
                         variant="outline"
                         className="flex-1"
-                        disabled={p.is_default}
+                        disabled={p.is_default || p.disabled}
                         onClick={(e) => {
                           e.stopPropagation();
                           void activate(p.id, p.name);
                         }}
                       >
-                        {p.is_default ? t("Active") : t("Set as active")}
+                        {p.disabled ? t("Disabled") : p.is_default ? t("Active") : t("Set as active")}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        aria-label={p.disabled ? t("Enable profile") : t("Disable profile")}
+                        title={p.disabled ? t("Enable profile") : t("Disable profile")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleDisabled(p);
+                        }}
+                      >
+                        <PowerIcon />
                       </Button>
                       <Button
                         size="icon"

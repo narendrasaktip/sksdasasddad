@@ -2464,6 +2464,37 @@ func (s *Server) restoreTasksAfterProfileDelete(pg *db.DB) {
 	}
 }
 
+// pgSetProfileDisabled enables or disables one LLM profile. A disabled profile
+// stays visible for editing but cannot be activated and is skipped by the pool.
+func (s *Server) pgSetProfileDisabled(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad profile id")
+		return
+	}
+	var body struct {
+		Disabled *bool `json:"disabled"`
+	}
+	if err := decode(w, r, &body); err != nil {
+		return
+	}
+	if body.Disabled == nil {
+		writeErr(w, 400, "disabled must be provided")
+		return
+	}
+	if err := pg.SetProfileDisabled(id, *body.Disabled); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	s.invalidateProfileAgents()
+	s.reapplyActiveProfile()
+	writeJSON(w, 200, map[string]any{"ok": true, "id": id, "disabled": *body.Disabled})
+}
+
 func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

@@ -1778,3 +1778,6 @@ CREATE TABLE IF NOT EXISTS pattern_feedback (
     last_note TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Disabled LLM profiles stay listed but are excluded from active selection and failover pool.
+ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false;

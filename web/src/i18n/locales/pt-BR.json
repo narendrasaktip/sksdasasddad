@@ -2431,7 +2431,7 @@
   "Unused skills": "Habilidades não usadas",
   "Unverified": "Não verificado",
   "Up to 20 newest revisions are retained. Rolling back creates a new monotonic version.": "Até as 20 revisões mais recentes são mantidas. A reversão cria uma nova versão monotônica.",
-  "Update failed: {error}": "Falha na atualização: {error}",
+  "Update failed: {error}": "Falha ao atualizar: {error}",
   "Updating…": "Atualizando…",
   "Upload": "Enviar",
   "Upload a .zip archive containing SKILL.md": "Envie um arquivo .zip contendo SKILL.md",
@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Testes de capacidade aprovados ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Testes de capacidade: {ok}/{total} aprovados",
   "Capability test error: {error}": "Erro no teste de capacidade: {error}",
-  "Test capabilities": "Testar capacidades"
+  "Test capabilities": "Testar capacidades",
+  "Disable profile": "Desativar perfil",
+  "Enable profile": "Ativar perfil",
+  "Profile disabled: {name}": "Perfil desativado: {name}",
+  "Profile enabled: {name}": "Perfil ativado: {name}"
 }

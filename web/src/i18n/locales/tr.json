@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Yetenek testleri geçti ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Yetenek testleri: {ok}/{total} geçti",
   "Capability test error: {error}": "Yetenek testi hatası: {error}",
-  "Test capabilities": "Yetenekleri test et"
+  "Test capabilities": "Yetenekleri test et",
+  "Disable profile": "Profili devre dışı bırak",
+  "Enable profile": "Profili etkinleştir",
+  "Profile disabled: {name}": "Profil devre dışı: {name}",
+  "Profile enabled: {name}": "Profil etkin: {name}"
 }

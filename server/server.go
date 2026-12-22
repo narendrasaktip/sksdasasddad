@@ -665,7 +665,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 // formats).
 func (s *Server) loadProfileConfig(id int64) (agent.Config, bool) {
 	p, err := s.m.pg.ProfileByID(id)
-	if err != nil || p == nil {
+	if err != nil || p == nil || p.Disabled {
 		return agent.Config{}, false
 	}
 	cfg := agent.ConfigFrom(p.Format, p.Model, p.BaseURL, p.APIKey, p.Proxy)
@@ -1123,6 +1123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/llm/profiles", s.pgSaveProfile)
 	mux.HandleFunc("POST /api/llm/profiles/{id}/duplicate", s.pgDuplicateProfile)
 	mux.HandleFunc("POST /api/llm/profiles/{id}/capability", s.llmProfileCapability)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/disabled", s.pgSetProfileDisabled)
 	mux.HandleFunc("DELETE /api/llm/profiles/{id}", s.pgDeleteProfile)
 	mux.HandleFunc("POST /api/llm/profiles/active", s.pgActivateProfile)
 	mux.HandleFunc("GET /api/llm/retry-policy", s.pgGetLLMRetryPolicy)

@@ -2567,7 +2567,7 @@
   "Unused": "Tidak Terpakai",
   "Unused skills": "Skill tidak terpakai",
   "Unverified": "Belum Terverifikasi",
-  "Update failed: {error}": "Pembaruan gagal: {error}",
+  "Update failed: {error}": "Gagal memperbarui: {error}",
   "Updating…": "Memperbarui…",
   "Upload": "Unggah",
   "Upload a .zip archive containing SKILL.md": "Unggah arsip .zip yang berisi SKILL.md",
@@ -3149,5 +3149,9 @@
   "Capability tests passed ({ok}/{total})": "Tes kapabilitas lulus ({ok}/{total})",
   "Capability tests: {ok}/{total} passed": "Tes kapabilitas: {ok}/{total} lulus",
   "Capability test error: {error}": "Error tes kapabilitas: {error}",
-  "Test capabilities": "Tes kapabilitas"
+  "Test capabilities": "Tes kapabilitas",
+  "Disable profile": "Nonaktifkan profil",
+  "Enable profile": "Aktifkan profil",
+  "Profile disabled: {name}": "Profil dinonaktifkan: {name}",
+  "Profile enabled: {name}": "Profil diaktifkan: {name}"
 }

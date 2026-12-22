@@ -1374,6 +1374,8 @@ export const api = {
   duplicateLLMProfile: (id: string) =>
     post<{ id: number }>(`/llm/profiles/${id}/duplicate`, {}),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),
+  setLLMProfileDisabled: (id: string, disabled: boolean) =>
+    post<{ ok: boolean }>(`/llm/profiles/${id}/disabled`, { disabled }),
   // The pool chain's actual order + each profile's breaker state.
   llmPool: () => get<LLMPoolStatus>("/llm/pool"),
   // Clear the breaker so the next call retries this profile immediately; no id = clear all.
