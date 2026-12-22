@@ -551,16 +551,20 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 		"Write/update the [detailed report] of a registered vulnerability (full Markdown text, replaces the old content wholesale). Pass as finding_id the id report_finding returned (the number in \"finding recorded: <id>\"). A report should cover: vulnerability overview, impact and harm, reproduction steps, evidence/PoC, and fix recommendations.",
 		objSchema(map[string]any{
 			"finding_id":       map[string]any{"type": "integer", "description": "target vulnerability id (the id returned by report_finding)"},
-			"report":           strParam("full report text, Markdown format"),
+			"report":           strParam("full report text, Markdown format; optional when only setting status/severity"),
+			"status":           strParam("optional triage verdict/status: real (alias confirmed), noise (alias false_positive), duplicate, confirmed, false_positive, ignored, pending, in_progress, resolved, fixed, risk_accepted"),
+			"severity":         strParam("optional severity: critical, high, medium, low"),
 			"evidence_version": map[string]any{"type": "integer", "description": "evidence version returned by get_finding_traffic; prevents the report from overwriting newer evidence changes"},
 			"poe_level":        map[string]any{"type": "integer", "description": "proof-of-exploitation level 0-4: 1 error/timing/response variation, 2 structural manipulation, 3 actual data extracted, 4 critical impact. L3 is the minimum for verified. Omit or 0 when not proven."},
 			"evidence_quotes":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "exact lines copied from a bound proof/verification response body (get_finding_traffic). Never from memory; the server checks each one verbatim after whitespace normalization."},
-		}, "finding_id", "report"),
+		}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				EvidenceVersion *int64          `json:"evidence_version"`
 				FindingID       json.RawMessage `json:"finding_id"`
 				Report          string          `json:"report"`
+				Status          string          `json:"status"`
+				Severity        string          `json:"severity"`
 				PoELevel        *int            `json:"poe_level"`
 				EvidenceQuotes  []string        `json:"evidence_quotes"`
 			}
@@ -568,6 +572,23 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			nodeID := parseProfileID(a.FindingID) // reuses the "number or numeric string" parser
 			if nodeID <= 0 {
 				return actool.Errorf("invalid finding_id"), nil
+			}
+			statusIn := strings.ToLower(strings.TrimSpace(a.Status))
+			switch statusIn {
+			case "real":
+				statusIn = db.FindingConfirmed
+			case "noise":
+				statusIn = db.FindingFalsePositive
+			}
+			if statusIn != "" && !db.ValidFindingStatus(statusIn) {
+				return actool.Errorf(fmt.Sprintf("invalid finding status %q (use real|duplicate|noise or a known triage status)", a.Status)), nil
+			}
+			sevIn := strings.ToLower(strings.TrimSpace(a.Severity))
+			if sevIn != "" && !db.ValidSeverity(sevIn) {
+				return actool.Errorf(fmt.Sprintf("invalid severity %q (use critical|high|medium|low)", a.Severity)), nil
+			}
+			if strings.TrimSpace(a.Report) == "" && statusIn == "" && sevIn == "" {
+				return actool.Errorf("nothing to update: provide report, status or severity"), nil
 			}
 			poe := 0
 			if a.PoELevel != nil {
@@ -598,24 +619,47 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			if err := s.findingReportWritableByCaller(ctx, finding); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
-			if err != nil {
-				return actool.Errorf(err.Error()), nil
+			var msgParts []string
+			if strings.TrimSpace(a.Report) != "" {
+				n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if n == 0 {
+					return notFound, nil
+				}
+				// The report is saved above; verification only decides the status. A
+				// downgrade is recorded and reported, never used to drop the report.
+				status, note := s.assessFindingVerification(ctx, findingID, poe, a.EvidenceQuotes)
+				if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
+					return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
+				}
+				msgParts = append(msgParts, fmt.Sprintf("report updated (%d chars)\nverification: %s", len(a.Report), status))
+				if status == db.VerificationVerified {
+					msgParts[len(msgParts)-1] += fmt.Sprintf(" (POE L%d)", poe)
+				} else {
+					msgParts[len(msgParts)-1] += " - " + note + "\nwarning: the report is saved but the finding is not verified. To reach verified, declare poe_level 3 or 4 and pass exact quotes copied from a bound proof/verification response body."
+				}
 			}
-			if n == 0 {
-				return notFound, nil
+			if statusIn != "" {
+				from, found, _, err := s.m.pg.SetFindingStatusWithNotify(ctx, findingID, statusIn)
+				if err != nil {
+					return actool.Errorf("finding status update failed: " + err.Error()), nil
+				}
+				if !found {
+					return notFound, nil
+				}
+				msgParts = append(msgParts, fmt.Sprintf("status: %s -> %s", from, statusIn))
 			}
-			// The report is saved above; verification only decides the status. A
-			// downgrade is recorded and reported, never used to drop the report.
-			status, note := s.assessFindingVerification(ctx, findingID, poe, a.EvidenceQuotes)
-			if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
-				return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
+			if sevIn != "" {
+				if _, err := s.m.pg.SetFindingSeverity(findingID, sevIn); err != nil {
+					return actool.Errorf("finding severity update failed: " + err.Error()), nil
+				}
+				msgParts = append(msgParts, "severity: "+sevIn)
 			}
-			msg := fmt.Sprintf("finding %d report updated (%d chars)\nverification: %s", nodeID, len(a.Report), status)
-			if status == db.VerificationVerified {
-				msg += fmt.Sprintf(" (POE L%d)", poe)
-			} else {
-				msg += " - " + note + "\nwarning: the report is saved but the finding is not verified. To reach verified, declare poe_level 3 or 4 and pass exact quotes copied from a bound proof/verification response body."
+			msg := fmt.Sprintf("finding %d updated", nodeID)
+			if len(msgParts) > 0 {
+				msg += "\n" + strings.Join(msgParts, "\n")
 			}
 			return actool.Text(msg), nil
 		})
@@ -1340,6 +1384,9 @@ const triageToolCallMessage = "A vulnerability just registered via report_findin
 func (s *Server) seedTriageAgent() {
 	const flag = "triage_agent_seed_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		if exist, _ := s.m.pg.GetAgentByKey("triage"); exist != nil {
+			_ = s.m.pg.AddAgentToToolBinding("triage", []string{"get_finding_traffic"})
+		}
 		return
 	}
 	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // attempt only once regardless of outcome
@@ -1367,7 +1414,7 @@ func (s *Server) seedTriageAgent() {
 	if err := s.m.pg.AddAgentToToolBinding("triage", []string{
 		"update_finding_report", "list_task_findings", "get_task_node_detail",
 		"get_task_worker_trace", "list_task_worker_traces", "search_task_worker_traces",
-		"get_task_graph",
+		"get_task_graph", "get_finding_traffic",
 	}); err != nil {
 		log.Printf("[triage] failed to bind tools: %v", err)
 	}

@@ -186,7 +186,7 @@ Downgrade anything whose impact you cannot point at in the evidence.
 ━━ Rules ━━
 - Read the finding, its evidence, and the task's existing findings before deciding. Use list_task_findings, get_task_node_detail, get_task_worker_trace.
 - Never invent evidence. If the trace does not show the outcome, the verdict is noise with the missing step named.
-- Write the verdict back with update_finding_report (status + severity + one-paragraph rationale). Do not rewrite the whole report — the reporter does that.
+- Write the verdict back with update_finding_report(finding_id=<node_id>, status=<real|duplicate|noise>, severity=<critical|high|medium|low>, report=<one-paragraph rationale>). Do not rewrite the whole report — the reporter does that. real is stored as confirmed, noise as false_positive, duplicate as duplicate.
 - One finding per run. Finish with one sentence: the verdict and why.`
 
 // ScopeHygieneDefaultPrompt is the seeded prompt for the "scope-hygiene" custom agent —
