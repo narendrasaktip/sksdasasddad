@@ -550,7 +550,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <div>
               <div className="text-sm font-medium">{t("Turbo mode")}</div>
               <div className="text-xs text-muted-foreground">
-                {t("Auto-approve interception asks and in-scope target requests; deny rules and persistent changes still wait for a human.")}
+                {t("Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.")}
               </div>
             </div>
             <Switch

@@ -3121,7 +3121,6 @@
   "{count} tasks could not be included: {details}": "{count} görev eklenemedi: {details}",
   "{count} tasks could not be included: {details} and more": "{count} görev eklenemedi: {details} ve daha fazlası",
   "Turbo mode": "Turbo modu",
-  "Auto-approve interception asks and in-scope target requests; deny rules and persistent changes still wait for a human.": "Interception isteklerini ve kapsam içi hedef taleplerini otomatik onaylar; red kuralları ve kalıcı değişiklikler yine insan bekler.",
   "Copy as Burp": "Burp olarak kopyala",
   "Copied as Burp message": "Burp mesajı olarak kopyalandı",
   "Download .http": ".http indir",
@@ -3174,5 +3173,6 @@
   "Search proxy active (dedicated)": "Search proxy active (dedicated)",
   "No dedicated search proxy — using global proxy": "No dedicated search proxy — using global proxy",
   "Direct connection — no search proxy": "Direct connection — no search proxy",
-  "No proxy · direct": "No proxy · direct"
+  "No proxy · direct": "No proxy · direct",
+  "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Tüm interception isteklerini ve kapsam içi hedef taleplerini otomatik onaylar; red/engelleme kuralları geçerli kalır."
 }

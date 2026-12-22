@@ -3121,7 +3121,6 @@
   "{count} tasks could not be included: {details}": "{count} task tidak dapat disertakan: {details}",
   "{count} tasks could not be included: {details} and more": "{count} task tidak dapat disertakan: {details} dan lainnya",
   "Turbo mode": "Mode Turbo",
-  "Auto-approve interception asks and in-scope target requests; deny rules and persistent changes still wait for a human.": "Setujui otomatis permintaan intercept dan target dalam scope; aturan deny dan perubahan persisten tetap menunggu manusia.",
   "Copy as Burp": "Salin sebagai Burp",
   "Copied as Burp message": "Disalin sebagai pesan Burp",
   "Download .http": "Unduh .http",
@@ -3174,5 +3173,6 @@
   "Search proxy active (dedicated)": "Proxy pencarian aktif (khusus)",
   "No dedicated search proxy — using global proxy": "Tidak ada proxy pencarian khusus — memakai global proxy",
   "Direct connection — no search proxy": "Koneksi langsung — tanpa proxy pencarian",
-  "No proxy · direct": "Tanpa proxy · langsung"
+  "No proxy · direct": "Tanpa proxy · langsung",
+  "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Setujui otomatis semua permintaan intercept dan target dalam scope; aturan deny/block tetap berlaku."
 }

@@ -3121,7 +3121,6 @@
   "{count} tasks could not be included: {details}": "{count} tareas no se pudieron incluir: {details}",
   "{count} tasks could not be included: {details} and more": "{count} tareas no se pudieron incluir: {details} y más",
   "Turbo mode": "Modo Turbo",
-  "Auto-approve interception asks and in-scope target requests; deny rules and persistent changes still wait for a human.": "Aprueba automáticamente solicitudes de interceptación y objetivos dentro del alcance; las reglas de denegación y los cambios persistentes siguen esperando a un humano.",
   "Copy as Burp": "Copiar como Burp",
   "Copied as Burp message": "Copiado como mensaje Burp",
   "Download .http": "Descargar .http",
@@ -3174,5 +3173,6 @@
   "Search proxy active (dedicated)": "Search proxy active (dedicated)",
   "No dedicated search proxy — using global proxy": "No dedicated search proxy — using global proxy",
   "Direct connection — no search proxy": "Direct connection — no search proxy",
-  "No proxy · direct": "No proxy · direct"
+  "No proxy · direct": "No proxy · direct",
+  "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Aprueba automáticamente todas las solicitudes de interceptación y objetivos dentro del alcance; las reglas de denegación/bloqueo siguen aplicando."
 }

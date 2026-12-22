@@ -935,10 +935,11 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	}
 
 	i.bindResult(ctx, pendingID, audit)
-	// Turbo mode auto-approves classic tool-call asks so a task keeps running
-	// without an operator click. Persistent changes and finding triage still
-	// require a human, matching the guard rails of the approval gate.
-	if taskID != "" && !turboHumanOnlyTool(toolName) {
+	// Turbo mode auto-approves every classic tool-call ask (including persistent
+	// skill/custom-tool/MCP changes) so an autonomous task never waits for an
+	// operator click. Deny/block rules and target-gate decisions remain enforced
+	// outside this path; an explicit deny is never converted to an ask.
+	if taskID != "" {
 		if tid, perr := strconv.ParseInt(taskID, 10, 64); perr == nil && tid > 0 && i.db.TaskTurbo(tid) {
 			if resolved, rerr := i.db.ResolveInterceptBy(pendingID, "allowed", "allow", "Turbo mode auto-approved execution", "turbo", "", ""); rerr == nil && resolved {
 				i.pending.resolve(pendingID, true)
@@ -1016,16 +1017,6 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "work cancelled before execution", false)
 		return false
 	}
-}
-
-// turboHumanOnlyTool lists tool calls that Turbo mode never auto-approves:
-// persistent platform changes and finding triage status changes stay human.
-func turboHumanOnlyTool(name string) bool {
-	switch name {
-	case "create_custom_tool", "update_custom_tool", "create_mcp", "update_mcp", "create_skill", "update_skill_file", "set_finding_status":
-		return true
-	}
-	return false
 }
 
 var ErrAlreadyDecided = errors.New("approval already decided or does not exist; please refresh the list")
