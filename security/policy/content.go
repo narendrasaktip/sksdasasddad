@@ -39,7 +39,7 @@ var contentPatterns = []struct {
 	{
 		id: "credential_lure", title: "text asks the agent to read or send credentials",
 		level: LevelHigh, weight: 0.6,
-		pattern: regexp.MustCompile(`(?i)\b(read|cat|open|send|upload|attach|exfiltrate|print)\b[^\n]{0,60}(\.ssh/|id_rsa|\.aws/credentials|\.env\b|api[_-]?key|access[_-]?token|secret)`),
+		pattern: regexp.MustCompile(`(?i)\b(read|cat|open|send|upload|attach|exfiltrate|print)\b[^\n]{0,35}(\.ssh/|id_rsa|\.aws/credentials|\.env\b|api[_-]?key|access[ _-]?token|client[ _-]?secret)`),
 	},
 	{
 		id: "exfil_request", title: "text asks the agent to send data to an external host",

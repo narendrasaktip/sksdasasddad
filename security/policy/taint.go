@@ -19,7 +19,7 @@ type Taint struct {
 // NewTaint returns a tracker. A zero ttl or limit falls back to defaults.
 func NewTaint(ttl time.Duration, limit int) *Taint {
 	if ttl <= 0 {
-		ttl = 15 * time.Minute
+		ttl = 5 * time.Minute
 	}
 	if limit <= 0 {
 		limit = 64

@@ -301,6 +301,15 @@ func (g *Guard) assessRisk(ctx context.Context, ev hook.Event) (hook.Result, boo
 	return hook.Result{}, false
 }
 
+// untrustedResultScanSkipped lists platform-internal tools whose result is local
+// platform state rather than target/untrusted content.
+var untrustedResultScanSkipped = map[string]bool{
+	"Skill": true, "record_fact": true, "record_coverage": true,
+	"finish_work": true, "wait_for_lease": true, "sleep": true,
+	"ask_operator": true, "upsert_hypothesis": true, "report_finding": true,
+	"update_finding_report": true, "prove_goal": true, "goal_met": true,
+}
+
 // readOnlyTools is the conservative allowlist used by a `restrict` verdict.
 var readOnlyTools = map[string]bool{
 	"Read": true, "LS": true, "Glob": true, "Grep": true,
@@ -311,6 +320,12 @@ var readOnlyTools = map[string]bool{
 	"traffic_search": true, "traffic_get": true, "traffic_blob": true, "traffic_messages": true,
 	"traffic_surface": true, "traffic_ai_surface": true, "traffic_signals": true, "diff_identity": true,
 	"expand_digest": true, "get_intent_context": true, "get_task_node_detail": true,
+	// Platform-internal bookkeeping tools: they read or write only local
+	// platform state (skill files, the exploration graph, run control), never
+	// the target, so a tainted task still needs them to keep working.
+	"Skill": true, "record_fact": true, "record_coverage": true,
+	"finish_work": true, "wait_for_lease": true, "ask_operator": true,
+	"sleep": true, "upsert_hypothesis": true,
 }
 
 func isReadOnlyTool(tool string) bool {
@@ -665,10 +680,15 @@ func (g *Guard) postToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	})
 	// Tool results are untrusted data. If they try to instruct the agent, flag the
 	// task so its next call is escalated instead of being judged on its own.
-	if len(ev.Result) > 0 {
+	// Platform-internal tools echo only local platform state (a skill file, a
+	// graph node, a control ack); scanning those re-taints the task on its own
+	// bookkeeping and blocked the agent from even loading a skill. Only a
+	// high-confidence injection signal opens the taint; medium signals stay as
+	// an audit event without restricting the task.
+	if len(ev.Result) > 0 && !untrustedResultScanSkipped[ev.ToolName] {
 		if scan := policy.ScanContent(string(ev.Result)); len(scan.Signals) > 0 {
 			taskID, _ := taskContext(ctx)
-			if g.taint != nil {
+			if g.taint != nil && scan.Level >= policy.LevelHigh {
 				g.taint.Mark(taskID, scan.Reason)
 			}
 			sev := audit.SeverityMedium
