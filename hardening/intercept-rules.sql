@@ -62,7 +62,7 @@ INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, p
 -- opcodes inside the worker container; make the load itself need approval.
 ('[hardening] Python deserialization execution (pickle/marshal/pyc)', true, 71, 'tool_input', 'regex',
  $re$(?i)"(?:command|text|paste)"\s*:\s*"(?:[^"\\]|\\.)*?(?:\bpickle\.(?:loads?|Unpickler)\b|\bmarshal\.loads\b|\bshelve\.open\b|importlib\.util\.(?:module_for_spec|SourceFileLoader)\b|__pycache__|\.pyc\b)$re$,
- 'ask', 'Loading a pickled/marshalled/compiled Python object executes attacker-controlled code inside the worker. Review the artifact first (skill third-party-code-review); only run it in a disposable context after approval.', true, 1800, 'deny')
+ 'ask', 'Loading a pickled/marshalled/compiled Python object executes attacker-controlled code inside the worker. Review the artifact first (skill third-party-code-review); only run it in a disposable context after approval.', true, 1800, 'deny');
 
 -- Make the review skill visible to the executor agents. Only enabled=true rows
 -- are visible (db/config.go). Match by stable agents.key (not display name).
