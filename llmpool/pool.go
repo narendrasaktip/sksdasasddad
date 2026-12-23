@@ -328,8 +328,14 @@ func shouldFailover(ctx context.Context, err error) bool {
 	if err == nil {
 		return false
 	}
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// A provider-side timeout leaves ctx.Err() nil; that is the profile's
+		// failure and warrants failover/tripping. A task-budget deadline sets
+		// ctx.Err(), handled by the check above.
+		return ctx.Err() == nil
 	}
 	switch code := statusOf(err); {
 	case code == 0:
@@ -404,6 +410,13 @@ func isHardFailure(err error) bool {
 	}
 	return false
 }
+
+// IsHardFailure reports whether an error is a deterministic profile failure
+// (invalid key, no credit, missing model) rather than a transient one.
+func IsHardFailure(err error) bool { return isHardFailure(err) }
+
+// TrimErr shortens a provider error for logs/UI.
+func TrimErr(err error) string { return trimErr(err) }
 
 // trimErr shortens an error for logs/UI — provider bodies can be long.
 func trimErr(err error) string {

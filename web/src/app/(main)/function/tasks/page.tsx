@@ -18,6 +18,9 @@ import {
 } from "@dnd-kit/core";
 import {
   ArchiveIcon,
+  DownloadIcon,
+  GitForkIcon,
+  UploadIcon,
   ArrowDownIcon,
   ArrowUpDownIcon,
   ArrowUpIcon,
@@ -902,6 +905,7 @@ export default function TasksPage() {
               <span className="text-muted-foreground text-xs tabular-nums">
                 {t("{shown}/{total} tasks", { shown: filtered.length, total: tasks.length })}
               </span>
+              <ImportTaskButton />
               {selectedIds.size > 0 && (
                 <>
                   <span className="text-xs tabular-nums">{t("{count} selected", { count: selectedIds.size })}</span>
@@ -1375,6 +1379,7 @@ const TaskRow = React.memo(function TaskRow({
           <TaskControlButton task={task} onControl={onControl} />
           <TaskWorkersDialog task={task} onSetWorkers={onSetWorkers} />
           <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
+          <TaskPortableActions task={task} />
           <TaskArchiveAction task={task} onArchive={onArchive} />
           <DeleteTaskDialog task={task} onDelete={onDelete} />
         </div>
@@ -1685,6 +1690,143 @@ function ArchiveConfirmDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+function TaskPortableActions({ task }: { task: Task }) {
+  const [exporting, setExporting] = React.useState(false);
+  const [forkOpen, setForkOpen] = React.useState(false);
+  const [goal, setGoal] = React.useState("");
+  const [name, setName] = React.useState("");
+  const [forking, setForking] = React.useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const blob = await api.exportTask(task.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `artex-task-${task.id}.tar.zst`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(t("Export failed: {error}", { error: (error as Error).message }));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleFork = async (event: React.MouseEvent) => {
+    event.preventDefault();
+    if (!goal.trim() || forking) return;
+    setForking(true);
+    try {
+      const result = await api.forkTask(task.id, { goal: goal.trim(), name: name.trim() || undefined });
+      toast.success(t("Fork created as task #{id}", { id: result.task_id }));
+      setForkOpen(false);
+      window.location.reload();
+    } catch (error) {
+      toast.error(t("Fork failed: {error}", { error: (error as Error).message }));
+    } finally {
+      setForking(false);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={t("Export task")}
+        title={t("Export task")}
+        disabled={exporting}
+        onClick={() => void handleExport()}
+      >
+        {exporting ? <Spinner /> : <DownloadIcon />}
+      </Button>
+      <AlertDialog open={forkOpen} onOpenChange={(open) => !forking && setForkOpen(open)}>
+        <AlertDialogTrigger asChild>
+          <Button size="icon" variant="ghost" aria-label={t("Fork task with new goal")} title={t("Fork task with new goal")}>
+            <GitForkIcon />
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Fork task #{id}", { id: task.id })}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("The new task keeps this task's assets, facts and findings, abandons the old goals and starts from a new goal.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium" htmlFor={`fork-goal-${task.id}`}>
+              {t("New goal")}
+            </label>
+            <Input
+              id={`fork-goal-${task.id}`}
+              value={goal}
+              onChange={(event) => setGoal(event.target.value)}
+              placeholder={t("What should the forked task achieve?")}
+              disabled={forking}
+            />
+            <label className="text-sm font-medium" htmlFor={`fork-name-${task.id}`}>
+              {t("Task name (optional)")}
+            </label>
+            <Input
+              id={`fork-name-${task.id}`}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={task.name || task.id}
+              disabled={forking}
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={forking}>{t("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction disabled={forking || !goal.trim()} onClick={(event) => void handleFork(event)}>
+              {forking && <Spinner data-icon="inline-start" />}
+              {forking ? t("Forking") : t("Fork")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function ImportTaskButton() {
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    try {
+      const result = await api.importTask(file);
+      toast.success(t("Task imported as #{id}", { id: result.task_id }));
+      window.location.reload();
+    } catch (error) {
+      toast.error(t("Import failed: {error}", { error: (error as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".zst,.tar.zst,application/zstd"
+        className="hidden"
+        onChange={(event) => void handleChange(event)}
+      />
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => inputRef.current?.click()}>
+        {busy ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
+        {t("Import task")}
+      </Button>
+    </>
   );
 }
 

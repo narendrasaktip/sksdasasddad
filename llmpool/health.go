@@ -201,6 +201,29 @@ func (r *Registry) RecordCall(ctx context.Context, id int64, stream, committed b
 	return r.Trip(id, msg, isHardFailure(err)), msg
 }
 
+// FailProbe records a failed recovery probe for a tripped profile: the breaker
+// stays open and its window is extended by the current cooldown rung, so a
+// still-broken profile is not handed real traffic when the old window lapses.
+func (r *Registry) FailProbe(id int64, errMsg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.m[id]
+	if st == nil {
+		st = &State{}
+		r.m[id] = st
+	}
+	if st.Trips < 1 {
+		st.Trips = 1
+	}
+	st.LastError = errMsg
+	st.LastAt = time.Now()
+	st.OpenUntil = time.Now().Add(r.coolFor(st.Trips))
+	st.Fails = 0
+	if r.persist != nil {
+		r.persist(id, *st)
+	}
+}
+
 // Reset clears one profile's state — the UI's "Recover now" action.
 func (r *Registry) Reset(id int64) {
 	r.mu.Lock()

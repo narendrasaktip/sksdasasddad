@@ -453,7 +453,54 @@ export const api = {
     }));
   },
   taskArchive: (id: number) => get<TaskArchive>(`/task-archives/${id}`),
-  archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
+  	archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
+  	forkTask: (id: string, input: { goal: string; name?: string; description?: string }) =>
+  		post<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }>(`/tasks/${id}/fork`, input),
+  	exportTask: async (id: string): Promise<Blob> => {
+  		const token = getToken();
+  		const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/export`, {
+  			headers: token ? { Authorization: `Bearer ${token}` } : {},
+  		});
+  		if (!r.ok) {
+  			let message = `GET /tasks/${id}/export: ${r.status}`;
+  			try {
+  				const payload = (await r.json()) as { error?: unknown };
+  				if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
+  			} catch {
+  				// keep status fallback
+  			}
+  			throw new ApiError(message, r.status);
+  		}
+  		return r.blob();
+  	},
+  	importTask: async (
+  		file: File,
+  		options?: { mode?: "resume" | "fork"; goal?: string; name?: string; description?: string },
+  	): Promise<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }> => {
+  		const token = getToken();
+  		const form = new FormData();
+  		if (options?.mode) form.append("mode", options.mode);
+  		if (options?.goal) form.append("goal", options.goal);
+  		if (options?.name) form.append("name", options.name);
+  		if (options?.description) form.append("description", options.description);
+  		form.append("file", file);
+  		const r = await fetch("/api/tasks/import", {
+  			method: "POST",
+  			body: form,
+  			headers: token ? { Authorization: `Bearer ${token}` } : {},
+  		});
+  		if (!r.ok) {
+  			let message = `POST /tasks/import: ${r.status}`;
+  			try {
+  				const payload = (await r.json()) as { error?: unknown };
+  				if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
+  			} catch {
+  				// keep status fallback
+  			}
+  			throw new ApiError(message, r.status);
+  		}
+  		return r.json();
+  	},
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),
