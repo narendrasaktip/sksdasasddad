@@ -48,3 +48,17 @@ A reseller or white-label site often shares auth, invoice/order ID space, paymen
 - [ ] Found a concrete cross-target differential or recorded a negative fact.
 - [ ] Every request/response is bound to this task's traffic and inside approved scope.
 - [ ] Recorded reusable pattern card/lesson (reseller-cross-target, vulnclass, prerequisite, oracle, pitfall).
+
+## Worker checklist
+- [ ] Relation verified from concrete evidence (shared API schema, payment gateway, invoice format, JS bundle, key/merchant ID), not only domain names
+- [ ] Tested only assets inside this task's approved scope; related-target findings treated as hints, never proof
+- [ ] One concrete cross-target differential found and captured as this task's HTTP traffic, or a precise negative recorded with the blocking factor
+- [ ] Every request/response bound to this task's traffic; no credentials reused from another brand without ownership/operator approval
+
+## Penetration testing checklist
+- [ ] Auth/session tested both directions: JWT/session/cookie reuse, reset/OTP/OAuth/SSO relay, cookie Domain/SameSite/shared store
+- [ ] Invoice/order identity tested: ID swap, shop_code/brand_id/tenant_id/merchant_id/Host/X-Forwarded-Host/X-Tenant swap, response schema/error oracle compare
+- [ ] Payment callback replayed and tampered (amount/status/signature/return URL) across both brands; race confirmation checked
+- [ ] Voucher/digital goods cross-redeem and double-spend/race tested
+- [ ] Reseller API surface inspected for upstream keys, wholesale price fields and mass assignment; upstream effect verified by read-back
+- [ ] Edge/cache/cookie tested: shared CDN cache poisoning, CORS allowlist, iframe/postMessage origin trust, cookie/SSRF/Host-header routing

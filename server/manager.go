@@ -1103,7 +1103,13 @@ func (m *Manager) syncBrowserMCPProxy() {
 // log lines and stored rows. An address that does not parse is returned as "":
 // its credentials cannot be told apart from the rest.
 func proxyWithoutCredentials(raw string) string {
-	urls, err := outbound.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	// A scheme-relative entry ("//user:pass@host:port") is the same as plain
+	// http://; give it the scheme outbound.Parse expects.
+	if strings.HasPrefix(raw, "//") {
+		raw = "http:" + raw
+	}
+	urls, err := outbound.Parse(raw)
 	if err != nil || len(urls) == 0 {
 		return ""
 	}

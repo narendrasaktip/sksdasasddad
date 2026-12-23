@@ -12,6 +12,8 @@ func TestValidateProxyURL(t *testing.T) {
 	ok := []string{
 		"http://127.0.0.1:8080",
 		"https://proxy.example.com:3128",
+		"socks4://10.0.0.1:1080",
+		"socks4a://10.0.0.1:1080",
 		"socks5://10.0.0.1:1080",
 		"socks5://user:pass@10.0.0.1:1080",
 	}
@@ -21,10 +23,9 @@ func TestValidateProxyURL(t *testing.T) {
 		}
 	}
 	bad := []string{
-		"127.0.0.1:8080",         // no scheme
-		"ftp://host:21",          // unsupported scheme
-		"http://",                // no host
-		"socks4://10.0.0.1:1080", // unsupported scheme
+		"127.0.0.1:8080", // no scheme
+		"ftp://host:21",  // unsupported scheme
+		"http://",        // no host
 	}
 	for _, raw := range bad {
 		if _, err := ValidateProxyURL(raw); err == nil {

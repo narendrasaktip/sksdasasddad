@@ -59,6 +59,7 @@ func envelopeOverview() map[string]any {
 		},
 		"target_profile":   map[string]any{"business_category": "game-topup", "surfaces": []string{"invoice"}},
 		"related_patterns": []map[string]any{{"vulnclass": "idor", "technique": "unauth invoice lookup"}},
+		"related_targets":  []map[string]any{{"domain": "app.example.test", "relation": "reseller", "note": "shared payment gateway"}},
 		"hints": []map[string]any{
 			{"id": 3, "state": "active", "text": envOpHint, "origin": "human"},
 			{"id": 4, "state": "active", "text": envAgentHint, "origin": "worker-1"},

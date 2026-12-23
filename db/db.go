@@ -547,6 +547,11 @@ var builtinSkillVisibility = map[string][]string{
 	// value is real or the framework's committed example, reporter writes the
 	// hardening, planner plans the sweep.
 	"exposed-config": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
+	// cross-target relationships: the planner routes cross-target intents from
+	// related_targets, the worker and exploit agent test the linked trust
+	// boundary, retester re-confirms it, triage judges it, reporter writes it,
+	// mainagent answers cross-task questions.
+	"reseller-cross-target": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	// crypto secret recovery/forgery: worker runs the offline-first ladder,
 	// exploit agent turns a cracked/derived secret into a forged proof, retester
 	// re-proves acceptance, triage judges whether forgery is real, reporter
