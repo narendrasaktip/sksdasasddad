@@ -19,7 +19,7 @@ A recent CVE is a **lead, not a finding**: the target must be confirmed on the a
 
 ## Phase 2: advisory → root cause
 
-1. `web_search` the exact CVE id + product + version: NVD/GHSA, vendor changelog, fixed-release diff, public PoC/writeup; cite URL.
+1. `cve_intel` the CVE id(s) first: KEV (exploited in the wild, ransomware, due date), EPSS score and NVD CVSS/description rank which candidate to try first — intel is a lead, not proof. Then `web_search` the exact CVE id + product + version: NVD/GHSA, vendor changelog, fixed-release diff, public PoC/writeup; cite URL.
 2. `exploit-db`: `searchsploit --cve <CVE>` / `--id <EDB>`; read the exploit source and check preconditions against the observed version.
 3. `metasploit`: `searchsploit` module → `use`/`check`/`options`; never `run` blind.
 4. `patch-diff` (vendor fix available): diff fixed vs vulnerable source/build, find the added check/guard; infer the bug class and minimum trigger.

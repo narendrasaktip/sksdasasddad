@@ -541,6 +541,7 @@ var builtinSkillVisibility = map[string][]string{
 	"payment-gateway":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"auth-account-lifecycle": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"csrf":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"session-management":     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	// exposed config and secrets: a direct fetch, not an inclusion sink. The worker
 	// runs the sweep, the exploit agent chains the leaked APP_KEY or gateway server
 	// key, retester re-confirms the file is still served, triage judges whether the
@@ -597,6 +598,10 @@ var builtinSkillVisibility = map[string][]string{
 	"credential-dumping": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
 	"credential-breach":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"threat-intel":       {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	// masked identifier recovery: worker spots the masked feed + oracle, exploit
+	// agent drives the search to the detail endpoint, retester re-proves the id,
+	// triage judges the recovered value real, reporter writes it up.
+	"masked-oracle-unmask": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner"},
 	// delivery / access: the worker hits the filter, the exploit agent drives
 	// the bypass to the payload, the pentest agent plans it, retester re-proves
 	// the bypass still holds, triage judges it, reporter writes it, planner plans.

@@ -210,6 +210,12 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	if len(out) > 0 {
 		return out, nil
 	}
+	// Another origin (orchestrator / human) already defined goals while this run
+	// was in flight: set_goals reused them instead of creating duplicates. Return
+	// those goals instead of retrying/failing the decomposition.
+	if existing := otherOriginGoals(ts); len(existing) > 0 {
+		return existing, nil
+	}
 
 	// No valid structured set_goals call succeeded on the first pass: allow
 	// exactly one strict retry before failing explicitly.
@@ -244,6 +250,30 @@ func existingGoalIDs(ts *db.ExplorationStore) (map[int64]struct{}, error) {
 		ids[n.ID] = struct{}{}
 	}
 	return ids, nil
+}
+
+// otherOriginGoals returns the task's goals written by an origin other than the
+// decomposer (orchestrator / human), so a raced decomposition reuses them.
+func otherOriginGoals(ts *db.ExplorationStore) []GoalSpec {
+	nodes, err := ts.ListByKind(db.KindGoal, 100)
+	if err != nil {
+		return nil
+	}
+	var out []GoalSpec
+	for _, n := range nodes {
+		if n.Origin == "" || n.Origin == "goals" {
+			continue
+		}
+		var p struct {
+			Text      string `json:"text"`
+			VulnClass string `json:"vulnclass"`
+		}
+		if json.Unmarshal(n.Payload, &p) != nil || strings.TrimSpace(p.Text) == "" {
+			continue
+		}
+		out = append(out, GoalSpec{Text: p.Text, VulnClass: p.VulnClass})
+	}
+	return out
 }
 
 func readNewGoals(ts *db.ExplorationStore, before map[int64]struct{}) ([]GoalSpec, error) {

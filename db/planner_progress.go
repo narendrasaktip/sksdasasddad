@@ -202,6 +202,12 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 	}
 	next := now.Add(10 * time.Minute)
 	seen := map[int64]bool{}
+	// satisfied lists prerequisites that already resolved (finished intent, confirmed
+	// fact): citing them is not a valid blocker. A mixed call is accepted on its
+	// remaining real blockers; an all-satisfied call errors with the list so the
+	// planner dispatches instead of re-waiting.
+	var satisfied []string
+	valid := 0
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
 			return time.Time{}, fmt.Errorf("invalid or duplicate prerequisite %d", id)
@@ -228,9 +234,12 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 			// Waiting on currently running work is legitimate: worker completion
 			// wakes the planner before this fallback timer. Rejecting it was the
 			// largest report_planning_wait failure mode in production logs.
+			valid++
 		case kind == KindIntent && state == "paused":
 			// A human/work-control pause may not be bypassed by a duplicate.
+			valid++
 		case kind == KindIntent && state == "blocked" && strings.TrimSpace(blocked) != "":
+			valid++
 		case kind == KindIntent && state == "open":
 			due, err := time.Parse(time.RFC3339Nano, p.NotBefore)
 			sec, e := json.Number(string(p.NotBeforeUnix)).Int64()
@@ -244,13 +253,15 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 			if d := time.Unix(sec, 0); d.Before(next) {
 				next = d
 			}
+			valid++
 		case kind == KindFact && state == "confirmed" && p.Outcome == "blocked" && strings.TrimSpace(p.Revisit) != "" && strings.TrimSpace(p.Evidence) != "":
-		case kind == KindIntent && (state == "done" || state == "stopped" || state == "exhausted"):
-			// A finished intent is work that already ran — the planner kept
-			// citing dead model_error intents as prerequisites and re-waiting on
-			// them every round. Say explicitly it is terminal, so the model
-			// either re-dispatches the work or drops the wait.
-			return time.Time{}, fmt.Errorf("intent %d is terminal (state=%s): finished work is not a prerequisite. If its direction is still needed, re-dispatch it with add_intent instead of waiting on it. %s", id, state, s.waitCandidateHint(ctx, now))
+			valid++
+		case kind == KindIntent && (state == "done" || state == "stopped" || state == "exhausted" || state == "deleted"):
+			// Finished work is satisfied, not a blocker: the planner kept citing
+			// terminal intents and re-waiting on them every round.
+			satisfied = append(satisfied, fmt.Sprintf("intent %d (%s)", id, state))
+		case kind == KindFact && state == "confirmed":
+			satisfied = append(satisfied, fmt.Sprintf("fact %d (confirmed)", id))
 		default:
 			// Name the ID and its actual state, and point at what would have
 			// been valid, so the model can pick a working prerequisite on its
@@ -258,6 +269,9 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 			// dominant report_planning_wait failure mode in the logs).
 			return time.Time{}, fmt.Errorf("node %d is not a valid prerequisite (kind=%s state=%s). Valid: same-task intents in state running/paused, blocked with blocked_reason, or open with a future not_before; confirmed facts with outcome=blocked + revisit_condition + evidence. %s", id, kind, state, s.waitCandidateHint(ctx, now))
 		}
+	}
+	if valid == 0 {
+		return time.Time{}, fmt.Errorf("all cited prerequisites are already satisfied (%s): nothing is left to wait on — dispatch the next step with add_intent or prove the goal with prove_goal", strings.Join(satisfied, ", "))
 	}
 	return next, nil
 }

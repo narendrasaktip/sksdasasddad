@@ -58,7 +58,7 @@ Prints JSON: base headers, useful exposed paths (package.json/composer.lock/.env
 
 ## Phase 2: CVE lookup per component/module
 
-1. `web_search` `"<component> <exact version> CVE"` for every layer (PHP core, SAPI, each extension, Apache/nginx + module, framework package); NVD/GHSA/vendor advisory/PSIRT; cite URL.
+1. `web_search` `"<component> <exact version> CVE"` per layer (PHP core, SAPI, extension, Apache/nginx + module, framework package); NVD/GHSA/vendor advisory/PSIRT; cite URL. Run `cve_intel` on every candidate CVE id (fed 5, comma list) to rank by KEV (exploited in the wild) and EPSS before spending probes — intel is a lead, not proof.
 2. `exploit-db`: `searchsploit --id "<component> <version>"`; `metasploit` module check.
 3. `nuclei -u URL -t /opt/nuclei-templates/cves/` or a small custom template for the version/response marker; verify the preinstalled set isn't older than the CVE.
 4. Common high-yield classes to check first:
@@ -79,7 +79,7 @@ Prints JSON: base headers, useful exposed paths (package.json/composer.lock/.env
 
 - [ ] Each layer fingerprinted: web server, runtime/SAPI (PHP/Node/Java/Python/Ruby), extensions/modules, framework/JS app packages, **databases/middleware/devops** (exact version + evidence)
 - [ ] Runtime + extensions/modules + package locks + DB/middleware/management surfaces enumerated (not just the language version)
-- [ ] CVE lookup per component/module with advisory URL and version-range check
+- [ ] CVE lookup per component/module advisory URL version-range check; `cve_intel` KEV/EPSS priority used
 - [ ] `searchsploit`/`metasploit`/`nuclei` checked; custom template if preinstalled is stale
 - [ ] Live trigger proof for the vulnerable component; version-only = inferred fact
 - [ ] Traffic + reproduction bound; capability recorded if foothold

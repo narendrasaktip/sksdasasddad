@@ -15,8 +15,13 @@ func TestReportFindingSchemaReasoningFieldsOptional(t *testing.T) {
 	schema := NewToolSet(nil, "").addFinding().InputSchema()
 	props, _ := schema["properties"].(map[string]any)
 	required, _ := schema["required"].([]string)
-	if !slices.Contains(required, "vulnclass") {
+	if !slices.Contains(required, "severity") || !slices.Contains(required, "summary") {
 		t.Fatalf("unexpected required list shape: %#v", schema["required"])
+	}
+	// vulnclass is optional on the wire: a missing value defaults to unclassified
+	// instead of rejecting the whole report_finding call as invalid input.
+	if slices.Contains(required, "vulnclass") {
+		t.Fatalf("vulnclass must not be required: %v", required)
 	}
 	for _, name := range []string{"counterevidence", "confidence_rationale"} {
 		p, ok := props[name].(map[string]any)

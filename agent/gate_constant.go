@@ -25,6 +25,78 @@ const (
 	gateConstantMaxInputsLog = 20
 )
 
+// autoStrict: once a task accumulates this many gate_constant facts, the
+// gate_constant block on add_intent is enforced even outside CTF/strict mode
+// (a shadow warning alone was ignored: a live task collected 39 gate facts and
+// still queued 79 intents on the blocked route). Set to 0 or a value <2 to
+// keep shadow-only behaviour.
+const (
+	gateConstantAutoStrictDefaultN = 3
+	gateConstantAutoStrictEnv      = "ARTEX_GATE_CONSTANT_AUTO_STRICT_N"
+	gateRouteActiveCapDefault      = 2
+	gateRouteActiveCapEnv          = "ARTEX_GATE_ROUTE_ACTIVE_CAP"
+)
+
+func gateRouteActiveCap() int {
+	if raw := strings.TrimSpace(os.Getenv(gateRouteActiveCapEnv)); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			if n <= 0 {
+				return 0
+			}
+			if n <= 50 {
+				return n
+			}
+		}
+	}
+	return gateRouteActiveCapDefault
+}
+
+// activeGatedRouteIntents counts open/running/paused intents whose summary names
+// the gated host+path. A live task kept 79 intents on one gate_constant-blocked
+// route (read-only intents bypass the strict route check), so the active cap is
+// what actually stops the duplicate probing.
+func (t *ToolSet) activeGatedRouteIntents(host, path string) int {
+	if t.ts == nil {
+		return 0
+	}
+	all, err := t.ts.ListByKind(db.KindIntent, 500)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, node := range all {
+		switch node.State {
+		case "open", "running", "paused":
+		default:
+			continue
+		}
+		var p struct {
+			Summary string `json:"summary"`
+		}
+		if json.Unmarshal(node.Payload, &p) != nil {
+			continue
+		}
+		if routeMatchesText(p.Summary, host, path) {
+			n++
+		}
+	}
+	return n
+}
+
+func gateConstantAutoStrictThreshold() int {
+	if raw := strings.TrimSpace(os.Getenv(gateConstantAutoStrictEnv)); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			if n <= 0 {
+				return 0
+			}
+			if n >= 2 && n <= 100 {
+				return n
+			}
+		}
+	}
+	return gateConstantAutoStrictDefaultN
+}
+
 // ErrSweepLoopDetected is returned when a worker keeps probing the same route
 // with different inputs and receiving identical responses beyond the constant-gate
 // sweep threshold.
@@ -847,6 +919,18 @@ func (t *ToolSet) checkGateConstantIntent(it intentItem) (shadowWarn string, err
 	if listErr != nil || len(nodes) == 0 {
 		return "", nil
 	}
+	autoStrict := false
+	if !strict {
+		if limit := gateConstantAutoStrictThreshold(); limit > 0 {
+			n := 0
+			for _, node := range nodes {
+				if _, ok := isGateConstantNode(node); ok {
+					n++
+				}
+			}
+			autoStrict = n >= limit
+		}
+	}
 	hasBypass := strings.TrimSpace(it.ReopenReason) != "" && strings.TrimSpace(it.NewEvidence) != ""
 	readOnly := isExplicitlyReadOnlyGateIntent(it.Summary)
 	for _, n := range nodes {
@@ -863,9 +947,14 @@ func (t *ToolSet) checkGateConstantIntent(it intentItem) (shadowWarn string, err
 		if hasBypass {
 			continue
 		}
+		if cap := gateRouteActiveCap(); cap > 0 {
+			if active := t.activeGatedRouteIntents(gp.Host, gp.Path); active >= cap {
+				return "", fmt.Errorf("gate_constant fact #%d: %s%s already has %d active intents (cap %d, %s); finish/kill them before adding another intent on this route, or provide both reopen_reason and new_evidence with new mechanics", n.ID, gp.Host, gp.Path, active, cap, gateRouteActiveCapEnv)
+			}
+		}
 		msg := fmt.Sprintf("gate_constant fact #%d blocks another non-read-only intent on %s%s (%d identical HTTP %d responses): switch to a different hypothesis/surface or provide both reopen_reason and new_evidence",
 			n.ID, gp.Host, gp.Path, gp.SampleCount, gp.Status)
-		if strict {
+		if strict || autoStrict {
 			return "", fmt.Errorf("%s", msg)
 		}
 		slog.Warn("[gate-constant] shadow flag on add_intent", "fact_id", n.ID, "host", gp.Host, "path", gp.Path, "summary", truncOutput(it.Summary, 240))

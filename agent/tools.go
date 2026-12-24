@@ -744,8 +744,10 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		out["done_intents_total"] = dt
 	}
 	// frontier_open: the real total of open intents (open_intents is just the top-N-by-priority truncated view).
+	out["frontier_cap"] = frontierCap()
 	if fo, err := t.ts.CountOpenIntents(); err == nil {
 		out["frontier_open"] = fo
+		out["frontier_saturated"] = fo >= frontierCap()
 	} else {
 		out["frontier_open"] = len(fr)
 	}
@@ -798,6 +800,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// node, and from_intent is the intent that produced this finding.
 	// evidence/assets/vulnclass/severity/state etc. remain available via
 	// list_findings / node_detail(id).
+	_ = t.ts.PopulateFindingTrafficIDs(vulnNodes)
 	const findingListCap = 10
 	findingList := make([]map[string]any, 0, findingListCap)
 	for _, n := range vulnNodes {
@@ -806,7 +809,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		}
 		var fp map[string]any
 		_ = json.Unmarshal(n.Payload, &fp)
-		m := map[string]any{"id": n.ID, "summary": fp["summary"]}
+		m := map[string]any{"id": n.ID, "summary": fp["summary"], "traffic_count": n.TrafficCount}
 		if st, ok := fp["status"].(string); ok && strings.TrimSpace(st) != "" {
 			m["status"] = st
 		}
@@ -1598,6 +1601,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if priority == 0 {
 		priority = 5
 	}
+	if err := t.checkFrontierCapacity(priority); err != nil {
+		return 0, err
+	}
 	anchors := pidList(it.AssetIDs)
 	// A source task's asset id may be known from its read-only context, but an
 	// intent in THIS task may only anchor on assets this task can access. An
@@ -2117,7 +2123,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		"counterevidence":      str("optional: what you tested that did not work (variants, paths, or bypasses that were blocked or came back negative). Fill it when your confidence is not high; omitting it never blocks reporting."),
 		"confidence_rationale": str("optional: why the conclusion holds (which observation rules out the benign explanation). Fill it when your confidence is not high; omitting it never blocks reporting."),
 		"force_register":       map[string]any{"type": "boolean", "description": "optional: register even though the advisory duplicate check would suppress this finding. Use it only after a suppression when the new evidence is in fact a distinct defect (different endpoint, parameter or root cause); the suppression answer says so and names the finding it matched."},
-	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+	}, "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
 			Counterevidence                              string            `json:"counterevidence"`
@@ -2131,6 +2137,11 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		}
 		if err := json.Unmarshal(in, &a); err != nil {
 			return actool.Errorf(err.Error()), nil
+		}
+		// vulnclass is optional on the wire: a model sometimes omits it and the
+		// whole report_finding call was rejected as invalid input.
+		if strings.TrimSpace(a.VulnClass) == "" {
+			a.VulnClass = "unclassified"
 		}
 		if t.ts == nil {
 			return actool.Errorf("report_finding requires a task context; from a platform conversation, hand the finding to the corresponding task via add_task_hint with the existing traffic_refs in the hint, and let the task agent register it. Already-registered findings can be bound later via bind_finding_traffic."), nil
@@ -2268,6 +2279,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		var qualityWarnings []string
 		if len(repro) <= 2 {
 			qualityWarnings = append(qualityWarnings, "no structured reproduction supplied: pass reproduction {entry_point, prerequisites, steps[{request,response}]} so the finding is reproducible end to end and steps auto-link to recorded traffic")
+		}
+		if len(recorded.AssetIDs) == 0 {
+			qualityWarnings = append(qualityWarnings, "no asset_ids linked: prove_goal refuses a finding without a linked asset ('finding has no linked asset ...'); pass asset_ids for the affected asset so this finding can close a goal")
 		}
 		if lane := t.runningIntentLane(); lane == "recon" {
 			qualityWarnings = append(qualityWarnings, "intent lane is recon: findings from a recon intent are unusual — confirm this was actually triggered (not inferred from a version/fingerprint)")
@@ -2683,6 +2697,19 @@ func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 	if origin == "" {
 		origin = "system"
 	}
+	// The goal-decomposer must not duplicate goals another origin already defined
+	// (orchestrator pre-seeded goals, or the human): a live task ran two goal sets —
+	// origin=orchestrator + origin=goals — doubling the goal list. Reuse the
+	// existing goal id instead of creating a twin.
+	if t.worker == "goals" {
+		if existing, err := t.ts.ListByKind(db.KindGoal, 100); err == nil {
+			for _, g := range existing {
+				if g.Origin != "" && g.Origin != "goals" {
+					return g.ID, nil
+				}
+			}
+		}
+	}
 	id, err := t.ts.AddNode(db.KindGoal, payload, 0, "open", origin, nil)
 	if err != nil {
 		return 0, err
@@ -2928,6 +2955,13 @@ func (t *ToolSet) killWorkTool() actool.CoreTool {
 			node, err := t.ts.GetNode(id)
 			if err != nil || node == nil || node.Kind != db.KindIntent {
 				return actool.Errorf("intent_id must be an intent of this task (related-task intents are read-only)"), nil
+			}
+			// Idempotent: the planner often kills an intent whose worker already finished
+			// (the planner's snapshot raced the completion). Treat terminal work as a
+			// no-op success so it does not burn a round on a pointless error.
+			switch node.State {
+			case "done", "stopped", "exhausted", "blocked", "deleted":
+				return actool.Text(fmt.Sprintf("intent %d is already %s; nothing to kill (no running work)", id, node.State)), nil
 			}
 			if err := t.killWork(id); err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -3291,7 +3325,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(), t.searchKnowledge(), t.listKnowledgeCategories(),
+		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(), t.cveIntel(), t.searchKnowledge(), t.listKnowledgeCategories(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.upsertHypothesis(), t.recordCapability(), t.addIntent(), t.reportPlanningWait(), t.listPlanningContinuations(), t.proveGoal(), t.goalMet(), t.proposeExtension(),
