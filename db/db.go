@@ -492,6 +492,7 @@ var builtinSkillVisibility = map[string][]string{
 	"nosql-injection":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"websocket":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"client-side":                 {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"javascript-analysis":         {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"mass-assignment":             {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"saml-sso":                    {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"cloud-aws":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
