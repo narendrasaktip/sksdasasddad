@@ -761,6 +761,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// list_findings stays: check the task's confirmed findings before reporting, to
 		// avoid reporting the same finding twice.
 		t.listFindings(),
+		t.listTaskFindingsAlias(),
 		t.addFinding(), t.recordFact(),
 		// coverage ledger (coverage-only: dropped when coverage_enabled=false).
 		t.recordCoverage(),

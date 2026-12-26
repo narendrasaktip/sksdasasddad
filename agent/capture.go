@@ -147,6 +147,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			flush()
 			out := blocksText(ev.ToolResult.Content)
 			toolName := toolNames[ev.ToolResult.ToolUseID]
+			observeToolResultForBan(ctx, toolInputs[ev.ToolResult.ToolUseID], out)
 			appendHistory("result " + toolName + ": " + firstLine(out, 180))
 			if adviser.Provider != nil && mentorCalls < 4 {
 				trigger := ""

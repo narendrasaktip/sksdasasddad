@@ -14,11 +14,14 @@ import (
 // prompts stay byte-for-byte unchanged by default.
 const noiseProfileHeader = "[Noise profile: "
 
-// noiseProfileBlock returns the low-and-slow guidance for the current noise
-// profile (the noise_profile setting, else ARTEX_NOISE_PROFILE), or "" when the
-// profile is off. It is read at each prompt build, so a changed setting shows in
-// the next prompt. The text is code-owned and carries no target data.
-func noiseProfileBlock() string { return renderNoiseProfile(egress.CurrentProfile()) }
+// noiseProfileBlock returns low-and-slow guidance for the current noise
+// profile (the noise_profile setting, or ARTEX_NOISE_PROFILE), the target
+// response triage block (ban_triage.go) and the context-economy block
+// (context_budget.go). Read on each prompt build, so a changed setting shows
+// in the next prompt. The text is code-owned and carries no target data.
+func noiseProfileBlock() string {
+	return renderNoiseProfile(egress.CurrentProfile()) + targetResponseTriage() + contextBudgetBlock()
+}
 
 // renderNoiseProfile renders the block for one profile. It is pure: tests cover
 // every profile without touching the environment.

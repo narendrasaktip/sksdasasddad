@@ -29,12 +29,17 @@ type TaskOutcomeRetests struct {
 	Inconclusive int `json:"inconclusive"`
 }
 
-// TaskOutcomeTokens is the task's result-row token total.
+// TaskOutcomeTokens is the task's result-row token total and cache picture.
+// CacheHitPercent is cache_read / (input + cache_read) over the task's result
+// rows: the share of prompt tokens served from the provider cache. Calls is the
+// number of result rows that carried usage.
 type TaskOutcomeTokens struct {
-	InputTokens      int `json:"input_tokens"`
-	OutputTokens     int `json:"output_tokens"`
-	CacheReadTokens  int `json:"cache_read_tokens"`
-	CacheWriteTokens int `json:"cache_write_tokens"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens"`
+	CacheWriteTokens int     `json:"cache_write_tokens"`
+	Calls            int     `json:"calls"`
+	CacheHitPercent  float64 `json:"cache_hit_percent"`
 }
 
 // TaskOutcome is one task's production and cost baseline.
@@ -65,6 +70,7 @@ func (d *DB) TaskOutcome(ctx context.Context, taskID int64) (TaskOutcome, error)
 		       COALESCE(r.reproduced,0), COALESCE(r.fixed,0), COALESCE(r.inconclusive,0),
 		       COALESCE(a.input_tokens,0), COALESCE(a.output_tokens,0),
 		       COALESCE(a.cache_read_tokens,0), COALESCE(a.cache_write_tokens,0),
+		       COALESCE(a.calls,0),
 		       COALESCE(tu.calls,0), COALESCE(su.misses,0),
 		       GREATEST(0, EXTRACT(EPOCH FROM
 		           (COALESCE(t.completed_at, now()) - COALESCE(t.first_run_at, t.created_at)))::bigint)
@@ -94,7 +100,8 @@ func (d *DB) TaskOutcome(ctx context.Context, taskID int64) (TaskOutcome, error)
 			SELECT SUM(input_tokens) AS input_tokens,
 			       SUM(output_tokens) AS output_tokens,
 			       SUM(cache_read_tokens) AS cache_read_tokens,
-			       SUM(cache_write_tokens) AS cache_write_tokens
+			       SUM(cache_write_tokens) AS cache_write_tokens,
+			       COUNT(*) AS calls
 			FROM activity
 			WHERE exploration_id=t.exploration_id AND kind='result'
 		) a ON true
@@ -113,7 +120,13 @@ func (d *DB) TaskOutcome(ctx context.Context, taskID int64) (TaskOutcome, error)
 		&o.Retests.Reproduced, &o.Retests.Fixed, &o.Retests.Inconclusive,
 		&o.Tokens.InputTokens, &o.Tokens.OutputTokens,
 		&o.Tokens.CacheReadTokens, &o.Tokens.CacheWriteTokens,
+		&o.Tokens.Calls,
 		&o.ToolCalls, &o.SkillMisses, &o.WallSeconds,
 	)
+	if err == nil {
+		if prompt := o.Tokens.InputTokens + o.Tokens.CacheReadTokens; prompt > 0 {
+			o.Tokens.CacheHitPercent = float64(int(float64(o.Tokens.CacheReadTokens)*1000/float64(prompt))) / 10
+		}
+	}
 	return o, err
 }

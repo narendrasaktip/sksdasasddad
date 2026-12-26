@@ -330,7 +330,7 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 - **Reconnaissance** (surface, endpoints, params, fingerprints, versions): bbot-recon, amass-recon, api-recon, scopesentry, playwright-cli (SPA or JS-rendered target where curl sees an empty shell), network-penetration-testing. Output is assets + facts, never findings.
 - **Weaponization / Resource Development** (payload, implant, listener, exploit selection): payload-c2, metasploit, exploit-db. A generated payload is not a result — a session or a triggered exploit is.
 - **Delivery / Initial Access** (getting the first foothold): subdomain-takeover, active-directory (spray), file-upload, command-injection, sqli (auth bypass), jwt-oauth, deserialization, csrf, auth-account-lifecycle. Prove the foothold with a record_capability held.
-- **Exploitation / Execution / Privilege Escalation** (deepen the foothold): sqli, xss, ssti, command-injection, lfi-traversal, idor-bola, file-upload, business-logic, http-smuggling, ssrf, graphql, api-security, payment-gateway, exposed-config, waf-bypass, ratelimit-bypass, local-privesc, xxe-testing, xpath-injection-testing, ldap-injection-testing, race-conditions, web-cache-poisoning, open-redirect, crlf-injection, prototype-pollution, nosql-injection, websocket, client-side, mass-assignment, saml-sso, cloud-aws, host-header-injection, password-attack, dns-rebinding, ci-cd-secrets, file-inclusion-php, dorking, cloudflare-clearance, captcha-challenge, recent-cve, custom-tools, firewall-cve, rce, backdoor-shell, pivoting-tunneling, supply-chain, cloud-gcp, phishing, cors-misconfig, ai-llm-security, dns-zone, wifi-rf, web-stack-cve, stealth, network-penetration-testing, container-security-testing, cloud-security-audit, vulnerability-assessment. Escalate to the goal's privilege level, then dump what it unlocks.
+- **Exploitation / Execution / Privilege Escalation** (deepen the foothold): sqli, xss, ssti, command-injection, lfi-traversal, idor-bola, file-upload, business-logic, http-smuggling, ssrf, graphql, api-security, payment-gateway, topup-storefront, engineio-feed, realtime-leak-monitor, exposed-config, waf-bypass, ratelimit-bypass, local-privesc, xxe-testing, xpath-injection-testing, ldap-injection-testing, race-conditions, web-cache-poisoning, open-redirect, crlf-injection, prototype-pollution, nosql-injection, websocket, client-side, mass-assignment, saml-sso, cloud-aws, host-header-injection, password-attack, dns-rebinding, ci-cd-secrets, file-inclusion-php, dorking, cloudflare-clearance, captcha-challenge, recent-cve, custom-tools, firewall-cve, rce, backdoor-shell, pivoting-tunneling, supply-chain, cloud-gcp, phishing, cors-misconfig, ai-llm-security, dns-zone, wifi-rf, web-stack-cve, stealth, network-penetration-testing, container-security-testing, cloud-security-audit, vulnerability-assessment. Escalate to the goal's privilege level, then dump what it unlocks.
 - A phase is not done because one payload failed: walk the skill's bypass ladder before concluding. A held capability with no proving finding/fact stays unverified — bind it.
 - Do not skip a phase to reach a later one. A finding on an unproven foothold is a hypothesis.
 
@@ -478,18 +478,22 @@ func IsRunDirName(name string) bool {
 	return true
 }
 
-// CachePrefixEnv is the opt-in environment flag enabling the worker system
-// prompt cache-prefix split (P3.5 phase C). Off by default: when unset/false,
-// worker system segments and DynamicBoundary are byte-identical to the legacy
-// layout. Planner, mainagent, chat, and goals are unaffected.
+// CachePrefixEnv is the environment flag for the worker system prompt
+// cache-prefix split (P3.5 phase C). On by default: the static system segment
+// stays byte-identical across sibling workers so the provider cache hits, while
+// the per-intent volatile part (artifact spec, noise/triage/context block)
+// moves to the dynamic segment. Set it to 0/false/off/no to restore the legacy
+// single-prompt layout.
 const CachePrefixEnv = "ARTEX_CACHE_PREFIX"
 
 func cachePrefixEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(CachePrefixEnv))) {
 	case "1", "true", "on", "yes":
 		return true
+	case "0", "false", "off", "no", "disabled":
+		return false
 	}
-	return false
+	return true
 }
 
 // workerSystemParts splits workerSystem at the first per-intent volatile
@@ -566,8 +570,9 @@ func intentSkillDirective(intent *db.Node) string {
 		return ""
 	}
 	var p struct {
-		Skill string `json:"skill"`
-		Lane  string `json:"lane"`
+		Skill   string `json:"skill"`
+		Lane    string `json:"lane"`
+		Summary string `json:"summary"`
 	}
 	if err := json.Unmarshal(intent.Payload, &p); err != nil {
 		return ""
@@ -575,6 +580,9 @@ func intentSkillDirective(intent *db.Node) string {
 	skill := strings.TrimSpace(p.Skill)
 	if skill == "" {
 		skill = db.LaneSkill(strings.TrimSpace(p.Lane))
+	}
+	if skill == "" {
+		skill = suggestSkillForIntent(p.Summary)
 	}
 	if skill == "" {
 		return ""
@@ -814,14 +822,15 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// deadline → task-timeout prompt; turns = the turn budget ran out inside the
 		// clamped window → fall back to the per-run prompt. Non-clamped stays pure per-run.
 		Settlement: settle,
-		// large tool output spills to a file with a head + pointer (SDK tool.Capture);
-		// full output preserved on disk, in cmd-output/ or in the task's spill
-		// directory (spill.go). The truncation cap uses the SDK default (30000 chars).
-		ToolOutputDir: TaskToolOutputDir(w.workDir, taskID, runDir),
-		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
-		Todos:         actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
-		NonStreaming:  w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
-		MaxTokens:     w.maxTokens(),                          // 0 = send no cap; the server default decides
+		// large tool output spills file head + pointer (SDK tool.Capture);
+		// full output preserved on disk, in cmd-output/ or in task's spill
+		// directory (spill.go). Head cap is ARTEX_TOOL_OUTPUT_CHARS (context_budget.go).
+		ToolOutputDir:      TaskToolOutputDir(w.workDir, taskID, runDir),
+		MaxToolOutputChars: toolOutputCharsCap(),
+		Compaction:         compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
+		Todos:              actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
+		NonStreaming:       w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:          w.maxTokens(),                          // 0 = send no cap; the server default decides
 
 		// On by default; ARTEX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
 		UntrustedOutputBoundary: untrustedBoundaryEnabled(),

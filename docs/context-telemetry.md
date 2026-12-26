@@ -139,10 +139,19 @@ ORDER BY input_tokens DESC;
 
 ## Phase C: Worker Cache Prefix Split (`ARTEX_CACHE_PREFIX=1`)
 
-`ARTEX_CACHE_PREFIX=1` (accepts `1`, `true`, `on`, `yes`, case-insensitive; **off by default**) enables a minimal, zero-reordering system-prompt split for the **`worker`** lane only so sibling workers in the same task share a cacheable static prefix without changing the text visible to the model:
+`ARTEX_CACHE_PREFIX` (accepts `1`, `true`, `on`, `yes`; **on by default**; set `0`/`false`/`off` to disable) enables a minimal, zero-reordering system-prompt split for the **`worker`** lane only so sibling workers in the same task share a cacheable static prefix without changing the text visible to the model:
 
 - **Static segment (`System[0]`, before `DynamicBoundary = 1`)**: `body + untrustedContentTail + workerTrafficBlock`.
 - **Dynamic segment (`System[1]`, after `DynamicBoundary = 1`)**: `workerArtifactSpec(runDir) + noiseProfileBlock + lessons + constraints + renderIntentTask(intent) + target assets + launch instruction + FindingGuidance + <available-deferred-tools>` (in exact original order). The leading `"\n\n"` from `workerArtifactSpec` is absorbed because providers join segments with `"\n\n"`, keeping `strings.Join(System, "\n\n")` byte-identical to the legacy unsplit prompt.
 - **Unchanged**: When `ARTEX_CACHE_PREFIX` is unset/false, worker segments and `DynamicBoundary` are byte-identical to the legacy layout. `planner`, `mainagent`, `chat`, and `goals` are completely unchanged regardless of the flag.
 - **Custom prompts caveat**: The split covers only the built-in suffix starting at `workerArtifactSpec(runDir)`. If an operator customizes the `worker` prompt in the database to include `{{.Now}}` (1-second resolution), that timestamp remains inside `System[0]` and will keep the static prefix volatile across spawns.
-- **Measuring live impact**: Enable both `ARTEX_CONTEXT_TELEMETRY=1` and `ARTEX_CACHE_PREFIX=1` on real tasks and compare `system_static` / `system_dynamic` shares and `cache_read_ratio` via `GET /api/llm/context/summary`.
+- **Measuring live impact**: Enable `ARTEX_CONTEXT_TELEMETRY=1` (split is on by default) on real tasks and compare `system_static` / `system_dynamic` shares and `cache_read_ratio` via `GET /api/llm/context/summary`.
+
+## Working-context and tool-output caps (`ARTEX_WORKING_CONTEXT_K`, `ARTEX_TOOL_OUTPUT_CHARS`)
+
+A live task (aajstore.id) spent ~179M prompt tokens over 1811 calls (median 46K input per call) because the 200K compaction window never triggered: micro-compaction only clears old tool-result bodies at 60% of the effective window (~115K) and auto-compaction at ~179K.
+
+- `ARTEX_WORKING_CONTEXT_K` (default `96`, in thousands of tokens; `0`/`off` disables) caps the compaction window passed to the harness (`agent.context_budget.go`, `compactionConfig`). With 96K and the default 8K summary reserve, old tool results are cleared around 53K and the history auto-compacts near 75K. A smaller model `context_window_k` still wins; set it to `0` to keep the old 200K behaviour.
+- `ARTEX_TOOL_OUTPUT_CHARS` (default `12000`; `0` keeps the SDK default 30000) sets `MaxToolOutputChars` for worker, planner, mainagent and chat options. Oversize output is still spilled to the spill directory with a pointer, so the full body remains readable.
+- `ARTEX_WORKER_MAX_TURNS` (default `60`; `0` disables) is the worker turn cap applied when the agent's configured `max_turns` is 0 (unlimited). On hit the SDK runs its wrap-up turn, writes back facts, and the intent is marked exhausted instead of running hundreds of calls.
+- Prompt blocks appended to worker/planner/chat by `noiseProfileBlock()` (`agent/ban_triage.go`, `agent/context_budget.go`): target-response triage (403/429 classification, list-vs-detail parity, read-back proof, measured impact, mid-task drift, negatives-as-coverage) and context economy (query once, write facts early, telegraphic output).

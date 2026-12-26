@@ -352,8 +352,21 @@ func (t *ToolSet) DropCoverageTools(tools []actool.CoreTool) []actool.CoreTool {
 // arbitrary task, then Call these — so cross-task reads/hint reuse the exact
 // same logic as the in-task tools. (readTool ignores ToolContext, so Call(…,nil)
 // is safe; add_hint is a writeTool but also doesn't deref the context here.)
-func (t *ToolSet) GraphOverviewTool() actool.CoreTool       { return t.graphOverview() }
-func (t *ToolSet) ListFindingsTool() actool.CoreTool        { return t.listFindings() }
+func (t *ToolSet) GraphOverviewTool() actool.CoreTool { return t.graphOverview() }
+func (t *ToolSet) ListFindingsTool() actool.CoreTool  { return t.listFindings() }
+
+// listTaskFindingsAlias exposes the cross-task name `list_task_findings` on the
+// in-task tool set. The name appears in prompts and orchestration tool lists;
+// a worker that reaches for it used to get `unknown tool` instead of the
+// findings it wanted.
+func (t *ToolSet) listTaskFindingsAlias() actool.CoreTool {
+	base := t.listFindings()
+	return readTool("list_task_findings", base.Description()+" Inside a task this is an alias of list_findings; task_id is ignored.",
+		obj(map[string]any{"task_id": str("ignored inside a task; the current task is always read")}),
+		func(ctx context.Context, _ json.RawMessage) (actool.Result, error) {
+			return base.Call(ctx, json.RawMessage("{}"), nil)
+		})
+}
 func (t *ToolSet) ListFactsTool() actool.CoreTool           { return t.listFacts() }
 func (t *ToolSet) GetWorkerTraceTool() actool.CoreTool      { return t.getWorkerTrace() }
 func (t *ToolSet) ListWorkerTracesTool() actool.CoreTool    { return t.listWorkerTraces() }
@@ -1578,6 +1591,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if err := t.checkActiveLeaseForNewIntent(it); err != nil {
 		return 0, err
 	}
+	if err := t.checkBannedHostIntent(it); err != nil {
+		return 0, err
+	}
 	gateWarn, err := t.checkGateConstantIntent(it)
 	if err != nil {
 		return 0, err
@@ -1730,7 +1746,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"summary":        str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
 			"lane":           map[string]any{"type": "string", "enum": append([]string{""}, db.LaneNames()...), "description": "Optional attack lane. Tag an intent with a lane when it shares a prerequisite with other work, and declare that prerequisite in consumes — the dispatcher then refuses to run it until the prerequisite capability is held+verified, and blocks it with a plan-readable reason instead of burning a worker on a guaranteed failure. recon (surface/endpoints/params), auth-session (a usable account/session), payment-gateway (an invoice or callback to forge), business-logic (price token/ledger/state machine), object-auth (a second identity for cross-tenant reach), crypto-secret (a key/hash to crack or forge). Leave empty for ordinary work."},
 			"asset_ids":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
-			"skill":          str("Name of the shipped skill the worker must load before its first probe (e.g. api-recon, sqli, idor-bola, payment-gateway, waf-bypass, business-logic). Omit only when no shipped skill covers the class — then say in the summary that it is uncovered generic work."),
+			"skill":          str("Name of the shipped skill the worker must load before its first probe (e.g. api-recon, sqli, idor-bola, payment-gateway, topup-storefront, engineio-feed, websocket, waf-bypass, business-logic). Omit only when no shipped skill covers the class — then say in the summary that it is uncovered generic work."),
 			"not_before":     str("Optional RFC3339 time; do not execute this intent before it is due."),
 			"parent_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
 			"priority":       intp("priority 0-10, default 5. The dispatcher runs the frontier ORDER BY priority DESC, id ASC — a higher number jumps the queue. 9-10 = exploit/foothold on a confirmed-reachable surface; 8 = auth bypass / IDOR / SQLi / upload on a confirmed endpoint; 5 = default recon and enumeration; 2-3 = hardening notes, CORS, headers, info-disclosure. Set it deliberately: leaving everything at 5 makes the frontier FIFO and buries the high-value intent behind recon."),
@@ -3325,7 +3341,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(), t.cveIntel(), t.searchKnowledge(), t.listKnowledgeCategories(),
+		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listTaskFindingsAlias(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(), t.cveIntel(), t.searchKnowledge(), t.listKnowledgeCategories(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.upsertHypothesis(), t.recordCapability(), t.addIntent(), t.reportPlanningWait(), t.listPlanningContinuations(), t.proveGoal(), t.goalMet(), t.proposeExtension(),

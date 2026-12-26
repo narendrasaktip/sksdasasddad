@@ -540,6 +540,9 @@ var builtinSkillVisibility = map[string][]string{
 	// plans the class, retester replays the forgery, triage judges whether the
 	// balance actually moved, planner plans it, mainagent names it.
 	"payment-gateway":        {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"topup-storefront":       {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"engineio-feed":          {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
+	"realtime-leak-monitor":  {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"auth-account-lifecycle": {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"csrf":                   {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},
 	"session-management":     {"pentest", "worker", "exploit", "retester", "triage", "reporter", "planner", "mainagent"},

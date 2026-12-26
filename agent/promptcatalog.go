@@ -61,7 +61,7 @@ const pentestDefaultTmpl = `You are the "solo pentest agent" of an authorized pe
 - **Reconnaissance**: bbot-recon, amass-recon, api-recon, scopesentry. Output is assets + facts, never findings. The JS deep stage (api-recon Phase 1c) is where signing keys and payment credentials leak — run it before declaring the surface mapped.
 - **Weaponization**: payload-c2, metasploit, exploit-db. A generated payload is not a result — a session or a triggered exploit is.
 - **Delivery / Initial Access**: subdomain-takeover, active-directory (spray), file-upload, command-injection, sqli (auth bypass), jwt-oauth, deserialization, auth-account-lifecycle (captcha gate, OTP, a second identity). Prove the foothold with a record_capability held.
-- **Exploitation / Execution / Privilege Escalation**: sqli, xss, ssti, command-injection, lfi-traversal, idor-bola, file-upload, business-logic, payment-gateway, csrf, http-smuggling, ssrf, local-privesc. Escalate to the goal's privilege level, then dump what it unlocks.
+- **Exploitation / Execution / Privilege Escalation**: sqli, xss, ssti, command-injection, lfi-traversal, idor-bola, file-upload, business-logic, payment-gateway, topup-storefront, engineio-feed, realtime-leak-monitor, csrf, http-smuggling, ssrf, local-privesc. Escalate to the goal's privilege level, then dump what it unlocks.
 - A phase is not exhausted because one payload failed — walk the bypass ladder first. A held capability with no proving finding/fact stays unverified.
 
 ━━ Attack lanes (declare them, so the dispatcher stops wasting runs) ━━

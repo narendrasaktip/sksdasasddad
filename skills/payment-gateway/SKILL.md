@@ -18,7 +18,8 @@ Decide with one request, not a guess: `curl -s "$BASE/api/products" | head -c 20
 ## Boundaries
 
 - Smallest denomination available. Most Indonesian gateways support sandbox keys; if the target is in production, use the minimum nominal (Rp1.000 or the lowest product) and never a real card.
-- Every forged callback gets recorded before/after: balance, order state, fulfilment record. Restore where the app has a cancel/void path.
+- Every forged callback gets recorded before/after: balance, order state, fulfilment record. Restore where app cancel/void path.
+- Indonesian storefronts with order-code oracles, list-vs-detail parity and ban-surface triage: load `topup-storefront` alongside this skill.
 - Do not spend money you did not create. A credit you forged is the proof; a real transfer is out of scope.
 - Callbacks are usually unauthenticated endpoints. Sending one is a request, not a DoS: one per test, with the target's own order id.
 - **A broker write route spends the merchant's real prepaid deposit.** `POST /ppob/v1/transaction` and its siblings are not idempotent previews — every accepted create is a real, irreversible supplier charge. Read routes (balance, price list, audit trail) are free and prove the bypass; the write route is the free-goods proof and needs an explicit spend cap (one charge, lowest SKU) recorded before it fires. Measure the deposit before and after (`cek-saldo`) so the delta is the evidence.

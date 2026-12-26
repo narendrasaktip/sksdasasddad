@@ -62,36 +62,57 @@ func (s *Server) taskPassiveTrafficSignals(taskID int64) []agent.PassiveSignalSu
 			IncludeSubdomains: tgt.IncludeSubdomains,
 			Limit:             passiveSignalPerHostLimit,
 		})
+		// Remediation drift reads the same recorded exchanges: endpoints whose
+		// response shape (status, content-type, length) changed between the
+		// earliest and latest exchange of the task's traffic.
+		drift, derr := s.m.traffic.ResponseDriftSignals(ctx, tgt.Host, tgt.IncludeSubdomains, passiveSignalPerHostLimit)
 		cancel()
-		if err != nil || len(rep.Signals) == 0 {
-			continue
-		}
-		for _, sig := range rep.Signals {
-			if sig.Severity != "high" && sig.Severity != "medium" {
-				continue
-			}
-			item := agent.PassiveSignalSummary{
-				Key:      sig.Key,
-				Host:     sig.Host,
-				Severity: sig.Severity,
-				Kind:     sig.Kind,
-				Method:   sig.Method,
-				Template: sig.Template,
-				Param:    sig.Param,
-				Context:  sig.Context,
-				Detail:   sig.Detail,
-				Count:    sig.Count,
-				SampleID: sig.SampleID,
-			}
-			if prev, exists := byKey[item.Key]; exists {
-				if prev.Severity == "high" && item.Severity != "high" {
+		if err == nil && len(rep.Signals) > 0 {
+			for _, sig := range rep.Signals {
+				if sig.Severity != "high" && sig.Severity != "medium" {
 					continue
 				}
-				if item.Count < prev.Count {
-					item.Count = prev.Count
+				item := agent.PassiveSignalSummary{
+					Key:      sig.Key,
+					Host:     sig.Host,
+					Severity: sig.Severity,
+					Kind:     sig.Kind,
+					Method:   sig.Method,
+					Template: sig.Template,
+					Param:    sig.Param,
+					Context:  sig.Context,
+					Detail:   sig.Detail,
+					Count:    sig.Count,
+					SampleID: sig.SampleID,
+				}
+				if prev, exists := byKey[item.Key]; exists {
+					if prev.Severity == "high" && item.Severity != "high" {
+						continue
+					}
+					if item.Count < prev.Count {
+						item.Count = prev.Count
+					}
+				}
+				byKey[item.Key] = item
+			}
+		}
+		if derr == nil {
+			for _, sig := range drift {
+				if _, exists := byKey[sig.Key]; exists {
+					continue
+				}
+				byKey[sig.Key] = agent.PassiveSignalSummary{
+					Key:      sig.Key,
+					Host:     sig.Host,
+					Severity: sig.Severity,
+					Kind:     sig.Kind,
+					Method:   sig.Method,
+					Template: sig.Template,
+					Detail:   sig.Detail,
+					Count:    sig.Count,
+					SampleID: sig.SampleID,
 				}
 			}
-			byKey[item.Key] = item
 		}
 	}
 	if len(byKey) == 0 {

@@ -67,6 +67,17 @@ func normalizeFingerprintToken(s string) string {
 }
 
 func canonicalFindingAssetKey(assetIDs []int64, corpus string) string {
+	// Host first: the same host is often covered by several asset rows (page,
+	// API, wildcard, IP), so an asset-ID key misses a re-report of the same
+	// defect against a sibling asset row.
+	for _, raw := range fpURLRe.FindAllString(corpus, 4) {
+		raw = strings.TrimRight(raw, ".,;:!?)")
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		return "host:" + strings.ToLower(u.Hostname())
+	}
 	if len(assetIDs) > 0 {
 		seen := make(map[int64]struct{}, len(assetIDs))
 		ids := make([]int64, 0, len(assetIDs))

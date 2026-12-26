@@ -226,10 +226,7 @@ func (c Config) ContextWindowTokens() int {
 // in tokens. agentcore.NewSession wires the summarizer (same provider) when this
 // is set on Options.Compaction.
 func compactionConfig(windowTokens int) *compaction.Config {
-	if windowTokens <= 0 {
-		windowTokens = defaultWindowK * 1000
-	}
-	return &compaction.Config{ContextWindow: windowTokens}
+	return &compaction.Config{ContextWindow: effectiveCompactionWindow(windowTokens)}
 }
 
 // defaultOpenAIResponsesModel is the model used by the openai-responses format

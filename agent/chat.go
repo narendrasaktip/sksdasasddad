@@ -228,7 +228,8 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		// large tool output spills to cmd-output/ under the session dir, or to the
 		// session's spill directory (spill.go).
 		// the truncation cap uses the SDK default (30000 chars of tool.Capture).
-		ToolOutputDir: SessionToolOutputDir(c.workDir, sessionID, sessionWorkDir),
+		ToolOutputDir:      SessionToolOutputDir(c.workDir, sessionID, sessionWorkDir),
+		MaxToolOutputChars: toolOutputCharsCap(),
 		// hitting the budget (steps) → the SDK runs wrap-up: output a one-line summary. The prompt and
 		// wrap-up rounds are editable in the backend per agent key
 		// (each custom agent gets its own copy; empty/0 uses the generic default: 10 rounds).

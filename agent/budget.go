@@ -501,17 +501,24 @@ func (p *Planner) turnCap(ctx context.Context) int {
 
 // turnCap is the worker's MaxTurns for this run: its own, clamped by the
 // intent's effective remaining turns (never 0, which harness reads as unlimited).
+// With no configured cap a default per-run cap applies (ARTEX_WORKER_MAX_TURNS,
+// default 60): a runaway intent then gets a wrap-up turn that writes back facts
+// instead of burning hundreds of calls with an ever-growing context.
 func (w *Worker) turnCap(ctx context.Context) int {
 	m, _ := ctx.Value(intentMeterKey{}).(*IntentMeter)
+	maxTurns := w.maxTurns
+	if maxTurns <= 0 {
+		maxTurns = workerDefaultMaxTurns()
+	}
 	if m == nil {
-		return w.maxTurns
+		return maxTurns
 	}
 	rem := m.Remaining().Turns
 	if rem == Unlimited {
-		return w.maxTurns
+		return maxTurns
 	}
-	if c := int(max(rem, 1)); w.maxTurns <= 0 || c < w.maxTurns {
+	if c := int(max(rem, 1)); maxTurns <= 0 || c < maxTurns {
 		return c
 	}
-	return w.maxTurns
+	return maxTurns
 }
