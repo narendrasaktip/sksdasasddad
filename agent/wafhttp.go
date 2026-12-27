@@ -52,6 +52,10 @@ type wafHTTPOutput struct {
 	Impersonate   string        `json:"impersonate"`
 	CookiesReused int           `json:"cookies_reused,omitempty"`
 	CookiesSaved  int           `json:"cookies_saved,omitempty"`
+	WAFDetected   bool          `json:"waf_detected,omitempty"`
+	WAFVendor     string        `json:"waf_vendor,omitempty"`
+	WAFKind       string        `json:"waf_kind,omitempty"`
+	WAFHint       string        `json:"waf_hint,omitempty"`
 	Error         string        `json:"error,omitempty"`
 }
 
@@ -246,6 +250,9 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 				info, _ := SandboxRunInfoFromContext(ctx)
 				out.CookiesSaved = wafJar.Merge(info.TaskID, u.Hostname(), info.TaskDir, out.SetCookies)
 				out.CookiesReused = len(wafJar.Load(info.TaskID, u.Hostname(), info.TaskDir))
+			}
+			if det := detectWAFResponse(out.Status, out.Headers, out.Body); det.Detected {
+				out.WAFDetected, out.WAFVendor, out.WAFKind, out.WAFHint = true, det.Vendor, det.Kind, det.Hint
 			}
 			// Construct raw response heads for the traffic store (wire framing).
 			var respHead bytes.Buffer

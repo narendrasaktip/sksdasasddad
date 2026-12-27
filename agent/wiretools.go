@@ -324,6 +324,7 @@ func (t *ToolSet) rawHTTPTool() actool.CoreTool {
 			if id != "" {
 				out["exchange_id"] = id
 			}
+			addWAFDetectionFields(out, res.StatusCode, res.Headers, string(res.Body))
 			if rerr != nil {
 				out["recording_error"] = rerr.Error()
 			}
