@@ -69,6 +69,11 @@ type Planner struct {
 	passiveSignals func(taskID int64) []PassiveSignalSummary
 	signalMu       sync.Mutex
 	seenSignals    map[int64]map[string]int
+
+	// Strategist deep-think pass: per-task cooldown so a stuck task cannot buy
+	// a strategist call on every planner wake-up.
+	strategistMu sync.Mutex
+	strategistAt map[int64]time.Time
 }
 
 func NewPlanner(prov llm.Provider, model, workDir string, tx *transcript.Store, window, maxTurns int) *Planner {
@@ -788,6 +793,20 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		settle = wrapupSettlementForTask("planner", nil, clamped)
 	}
 	observedProvider := &planningProvider{Provider: p.prov, budget: budgetRound.Meter}
+	// Strategist deep-think pass: when planning is stuck (stalled/needs_attention/
+	// retrying), ask a tool-less second-opinion pass for a diagnosis and
+	// alternative directions, and append its advisory brief to this round's input.
+	// Runs through observedProvider so its tokens count against the task budget.
+	// Fail-open: any error/invalid reply leaves normal planning untouched.
+	if progress, perr := ts.PlanningProgress(ctx); perr == nil && shouldRunStrategist(progress, before, tc, budgetRound) && p.canCallStrategist(taskID, time.Now()) {
+		if brief, block := p.runStrategist(ctx, observedProvider, taskID, ts, goal, constraints, situational, progress); brief != nil && block != "" {
+			situational += block
+			if emit != nil {
+				detail, _ := json.Marshal(brief)
+				emit(db.Activity{Worker: "planner", Kind: "text", Summary: "Strategist brief: " + truncOutput(brief.Diagnosis, 300), Detail: truncOutput(string(detail), 4000)})
+			}
+		}
+	}
 	opts := agentcore.Options{
 		Provider:        observedProvider,
 		SystemPrompt:    system,
