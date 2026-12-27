@@ -21,6 +21,8 @@ export function formatBytes(bytes: number | null | undefined, { empty = "0 B" }:
 export function formatTokens(n: number): string {
   const oneDecimal = (v: number) => v.toFixed(1).replace(/\.0$/, "");
   // From 999,950 the "k" value would round up to "1000k", so switch to "M" there.
+  if (n >= 999_950_000_000) return `${oneDecimal(n / 1_000_000_000_000)}T`;
+  if (n >= 999_950_000) return `${oneDecimal(n / 1_000_000_000)}B`;
   if (n >= 999_950) return `${oneDecimal(n / 1_000_000)}M`;
   if (n >= 1000) return `${oneDecimal(n / 1000)}k`;
   return String(n);

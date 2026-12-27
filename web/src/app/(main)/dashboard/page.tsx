@@ -618,6 +618,15 @@ export default function DashboardPage() {
     for (const p of visibleProfiles) cfg[`p_${p.key}`] = { label: p.name, color: p.color };
     return cfg;
   }, [visibleProfiles]);
+  // Sum of the metric currently plotted in the visible range, so the number
+  // above the chart always matches the bars instead of mixing all-time totals.
+  const rangeTokenTotal = React.useMemo(() => {
+    let sum = 0;
+    for (const row of chartRows) {
+      for (const p of visibleProfiles) sum += Number(row[`p_${p.key}`] ?? 0);
+    }
+    return sum;
+  }, [chartRows, visibleProfiles]);
 
   // activity kind label
   function kindLabel(a: Activity): string {
@@ -757,8 +766,8 @@ export default function DashboardPage() {
             <div className="ml-1 flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
               {(
                 [
-                  { v: "old", label: t("Old") },
-                  { v: "new", label: t("New") },
+                  { v: "old", label: t("Activity (legacy)") },
+                  { v: "new", label: t("Usage ledger") },
                 ] as const
               ).map(({ v, label }) => (
                 <button
@@ -789,7 +798,7 @@ export default function DashboardPage() {
               ))}
             </div>
             <span className="text-[10px] font-normal text-muted-foreground">
-              {tokenVersion === "new" ? "llm_usage" : "activity"}
+              {t("Source: {source}", { source: tokenVersion === "new" ? "llm_usage" : "activity" })}
             </span>
           </div>
           {/* Profile multi-filter: every profile is shown in the chart by default. */}
@@ -842,7 +851,7 @@ export default function DashboardPage() {
                 {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
               </div>
               <div className="mt-0.5 text-[10px] text-muted-foreground">
-                {t("{count} tasks", { count: displayedTokens.taskCount })}
+                {t("{count} tasks", { count: displayedTokens.taskCount })} · {t("all time")}
               </div>
             </div>
 
@@ -911,36 +920,54 @@ export default function DashboardPage() {
             {profileList.length > 0 && (
               <div className="space-y-1 border-t pt-2">
                 <div className="text-[10px] font-medium text-muted-foreground">{t("Profiles")}</div>
-                {profileList.map((p) => {
-                  const b = tokenByProfile.get(p.key);
-                  const hidden = hiddenProfileKeys.includes(p.key);
-                  const total = (b?.input ?? 0) + (b?.output ?? 0);
-                  return (
-                    <button
-                      type="button"
-                      key={p.key}
-                      onClick={() => toggleProfile(p.key)}
-                      title={t(
-                        "Input {input} · Cache read {cache} · Output {output}",
-                        {
-                          input: formatTokens(b?.input ?? 0),
-                          cache: formatTokens(b?.cacheRead ?? 0),
-                          output: formatTokens(b?.output ?? 0),
-                        },
-                      )}
-                      className={cn(
-                        "flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-[10px] transition-colors hover:bg-accent/50",
-                        hidden && "opacity-40",
-                      )}
-                    >
-                      <span className="size-1.5 shrink-0 rounded-full" style={{ background: p.color }} />
-                      <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                      <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                        {formatTokens(total)}
-                      </span>
-                    </button>
-                  );
-                })}
+                {(() => {
+                  const grandTotal = profileList.reduce((sum, p) => {
+                    const b = tokenByProfile.get(p.key);
+                    return sum + (b?.input ?? 0) + (b?.output ?? 0);
+                  }, 0);
+                  return profileList.map((p) => {
+                    const b = tokenByProfile.get(p.key);
+                    const hidden = hiddenProfileKeys.includes(p.key);
+                    const total = (b?.input ?? 0) + (b?.output ?? 0);
+                    const share = grandTotal > 0 ? (total / grandTotal) * 100 : 0;
+                    return (
+                      <button
+                        type="button"
+                        key={p.key}
+                        onClick={() => toggleProfile(p.key)}
+                        title={t(
+                          "Input {input} · Cache read {cache} · Output {output}",
+                          {
+                            input: formatTokens(b?.input ?? 0),
+                            cache: formatTokens(b?.cacheRead ?? 0),
+                            output: formatTokens(b?.output ?? 0),
+                          },
+                        )}
+                        className={cn(
+                          "flex w-full flex-col gap-1 rounded px-1 py-1 text-left text-[10px] transition-colors hover:bg-accent/50",
+                          hidden && "opacity-40",
+                        )}
+                      >
+                        <span className="flex w-full items-center gap-1.5">
+                          <span className="size-1.5 shrink-0 rounded-full" style={{ background: p.color }} />
+                          <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                          <span className="shrink-0 text-muted-foreground tabular-nums">
+                            {share >= 0.1 ? `${share.toFixed(1)}%` : ""}
+                          </span>
+                          <span className="w-12 shrink-0 text-right font-mono text-muted-foreground tabular-nums">
+                            {formatTokens(total)}
+                          </span>
+                        </span>
+                        <span className="ml-3 block h-1 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{ width: `${Math.min(100, share)}%`, background: p.color }}
+                          />
+                        </span>
+                      </button>
+                    );
+                  });
+                })()}
               </div>
             )}
           </div>
@@ -1009,6 +1036,10 @@ export default function DashboardPage() {
                   </button>
                 ))}
               </div>
+              <span className="self-center text-[10px] text-muted-foreground">
+                {t("Range total")}:{" "}
+                <strong className="font-mono text-foreground">{formatTokens(rangeTokenTotal)}</strong>
+              </span>
             </div>
 
             {chartRows.length === 0 || visibleProfiles.length === 0 ? (
