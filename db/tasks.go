@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -255,6 +257,16 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	}
 	if opts.TimeoutSeconds < 0 {
 		opts.TimeoutSeconds = 0
+	}
+	// Optional operator default task budget (seconds) for new tasks that did not
+	// set one, so a stuck task cannot run for days unbounded. 0/unset keeps the
+	// historical unlimited default.
+	if opts.TimeoutSeconds == 0 {
+		if raw := strings.TrimSpace(os.Getenv("ARTEX_DEFAULT_TASK_TIMEOUT_SECONDS")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				opts.TimeoutSeconds = n
+			}
+		}
 	}
 	opts.PlanHeartbeatSeconds = normalizeHeartbeat(opts.PlanHeartbeatSeconds)
 	coverageEnabled := opts.CoverageEnabled == nil || *opts.CoverageEnabled

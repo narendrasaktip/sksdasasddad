@@ -794,6 +794,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedExploitSkillRebind()        // per-class exploitation skills onto the exploit agent on existing DBs (one-time)
 	s.seedAgentWebSearchRebind()      // web_search on for the seeder agents on existing DBs (their seeds return early there) (one-time)
 	s.upgradeReporterTriggerMessage() // backfill migration for old DBs: makes the reporter send evidence_version back (one-time)
+	s.upgradeReporterTriggerPocGate() // backfill: ask reporter to attach poc_script for high/critical findings (one-time)
 	s.upgradeExploitTriggerFilter()   // backfill migration for old DBs: narrows the exploit trigger to fingerprint-shaped facts (one-time)
 	s.seedFindingTrafficTools()       // adds optional evidence params and read-only evidence tools, preserving user config
 	s.seedFindingWorkflowTools()
@@ -1332,6 +1333,15 @@ const reporterToolCallMessage = "A vulnerability was just registered via report_
 	"then read the current evidence list and its version with get_finding_traffic(finding_id) first (an empty list is normal — write the report as usual); " +
 	"if your run instructions enable auto-binding, verify and associate this vulnerability's traffic before reading. Use finding_node_id for node details." +
 	"Finally call update_finding_report(finding_id=finding_node_id, report, evidence_version=the version actually read) to save; " +
+	"evidence_version must be passed, or the report will be permanently marked as needing an update. Do not mix up the two kinds of id. " +
+	"For a high or critical HTTP/reproducible finding, also supply poc_script in the same update_finding_report call: a self-contained bash/python script the server runs twice (plain run must show the effect and print POC-CONFIRMED; `control` run must fail without the marker). Without it the finding stays unverified."
+
+// reporterToolCallMessageV2 is the copy written into existing DBs before the PoC
+// gate requirement was added; upgradeReporterTriggerPocGate migrates it once.
+const reporterToolCallMessageV2 = "A vulnerability was just registered via report_finding. Read finding_id (the standalone vulnerability record ID) and finding_node_id (the exploration node ID) from the returned JSON, " +
+	"then read the current evidence list and its version with get_finding_traffic(finding_id) first (an empty list is normal — write the report as usual); " +
+	"if your run instructions enable auto-binding, verify and associate this vulnerability's traffic before reading. Use finding_node_id for node details." +
+	"Finally call update_finding_report(finding_id=finding_node_id, report, evidence_version=the version actually read) to save; " +
 	"evidence_version must be passed, or the report will be permanently marked as needing an update. Do not mix up the two kinds of id."
 
 // Legacy trigger message (0.3.8 and earlier). Only records still matching it verbatim are migrated/overwritten; user-modified ones stay as-is.
@@ -1364,6 +1374,33 @@ func (s *Server) upgradeReporterTriggerMessage() {
 			return
 		}
 		log.Printf("[reporter] trigger message upgraded to read and return evidence_version")
+	}
+}
+
+// upgradeReporterTriggerPocGate refreshes the previous default reporter trigger
+// (evidence_version only) with the PoC-gate requirement. Runs once; only the
+// exact unmodified old copy is replaced so operator edits survive.
+func (s *Server) upgradeReporterTriggerPocGate() {
+	const flag = "reporter_trigger_poc_gate_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+	triggers, err := s.m.pg.ListTriggersFor("reporter")
+	if err != nil {
+		log.Printf("[reporter] failed to read triggers: %v", err)
+		return
+	}
+	for _, t := range triggers {
+		if !t.OnToolCall || t.ToolCallMessage != reporterToolCallMessageV2 {
+			continue
+		}
+		t.ToolCallMessage = reporterToolCallMessage
+		if err := s.m.pg.UpdateTrigger(t); err != nil {
+			log.Printf("[reporter] failed to upgrade trigger message for PoC gate: %v", err)
+			return
+		}
+		log.Printf("[reporter] trigger message upgraded with poc_script requirement")
 	}
 }
 
