@@ -1972,22 +1972,35 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           <div className="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:px-4 sm:py-2.5">
               {(() => {
-                const isWorker = active.role === "worker";
-                const meta = isWorker ? sessionMeta.get(active.id) : undefined;
-                // Worker: the intent moved into the transcript as a message, so the
-                // header shows a stable generic label (intent JSON stays on hover).
-                const title = isWorker ? t("Worker execution session") : active.title;
-                const titleEl = <span className="min-w-0 truncate text-sm font-medium">{title}</span>;
-                return meta?.json ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>{titleEl}</TooltipTrigger>
-                    <TooltipContent side="bottom" align="start" className="max-h-80 max-w-sm overflow-auto p-0">
-                      <pre className="p-2 text-[10px] leading-relaxed">{JSON.stringify(meta.json, null, 2)}</pre>
-                    </TooltipContent>
-                  </Tooltip>
-                ) : (
-                  titleEl
-                );
+                				const isWorker = active.role === "worker";
+                				const meta = isWorker ? sessionMeta.get(active.id) : undefined;
+                				// Worker: show the intent's real title in the header (it used to be a
+                				// generic label, so after clicking a session on the left you could not
+                				// tell which task/intent you were looking at). Fall back to the generic
+                				// label only when the title is unavailable.
+                				const workerTitle = meta?.title ?? activeDisplayTitle;
+                				const title = isWorker ? workerTitle || t("Worker execution session") : active.title;
+                				const titleEl = (
+                					<span className="max-w-[min(60vw,560px)] min-w-0 truncate text-sm font-medium" title={title}>
+                						{title}
+                					</span>
+                				);
+                				return meta?.json ? (
+                					<Tooltip>
+                						<TooltipTrigger asChild>{titleEl}</TooltipTrigger>
+                						<TooltipContent side="bottom" align="start" className="max-h-80 max-w-sm overflow-auto p-0">
+                							<div className="border-b p-2 text-[11px] font-medium wrap-anywhere">{workerTitle}</div>
+                							<pre className="p-2 text-[10px] leading-relaxed">{JSON.stringify(meta.json, null, 2)}</pre>
+                						</TooltipContent>
+                					</Tooltip>
+                				) : (
+                					<Tooltip>
+                						<TooltipTrigger asChild>{titleEl}</TooltipTrigger>
+                						<TooltipContent side="bottom" align="start" className="max-w-sm wrap-anywhere">
+                							{title}
+                						</TooltipContent>
+                					</Tooltip>
+                				);
               })()}
               <SideQuestionButton side={side} />
               {activeResolution && (
