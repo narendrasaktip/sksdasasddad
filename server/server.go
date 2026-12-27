@@ -861,6 +861,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/outcome", s.taskOutcome)
 	mux.HandleFunc("GET /api/tasks/{id}/lessons", s.taskLessons)
 	mux.HandleFunc("POST /api/tasks/{id}/lessons/extract", s.extractTaskLessons)
+	mux.HandleFunc("GET /api/rsi/lessons", s.rsiLessonsList)
+	mux.HandleFunc("PUT /api/rsi/lessons/mode", s.rsiLessonsSetMode)
+	mux.HandleFunc("POST /api/rsi/lessons/mode", s.rsiLessonsSetMode)
 	mux.HandleFunc("PATCH /api/tasks/{id}", s.updateTaskMetadata)
 	mux.HandleFunc("PATCH /api/tasks/{id}/category", s.updateTaskCategory)
 	// task-level asset interception/allow rules

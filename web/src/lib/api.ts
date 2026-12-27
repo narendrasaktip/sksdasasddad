@@ -1168,6 +1168,10 @@ export const api = {
   rollbackTrafficHook: (id: number, version: number) => post<TamperHook>(`/traffic/hooks/${id}/rollback`, { version }),
   dryRunTrafficHook: (body: TamperDryRunRequest) => post<TamperDryRunResult>(`/traffic/hooks/dry-run`, body),
 
+  // ---- RSI lessons (task-category/company cross-task learning) ----
+  rsiLessons: () => get<import("@/lib/types").RSILessonsResponse>("/rsi/lessons"),
+  setRSILessonsMode: (mode: "off" | "shadow" | "inject") =>
+    put<{ mode: string }>("/rsi/lessons/mode", { mode }),
   // ---- app settings (runtime toggles) ----
   ssrfVerification: () => get<{ url: string }>(`/settings/ssrf-verification`),
   setSSRFVerification: (url: string) => put<{ url: string }>(`/settings/ssrf-verification`, { url }),

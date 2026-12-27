@@ -1393,6 +1393,26 @@ export interface LLMPoolStatus {
   chain: LLMPoolMember[];
 }
 
+// ---- RSI lessons (cross-task learning) ----
+export interface RSILesson {
+  id: number;
+  kind: "positive" | "negative" | "caution" | string;
+  cue: string;
+  action: string;
+  category_id: number;
+  company_id: number;
+  status: string;
+  support: number;
+  evidence: string[];
+}
+
+export interface RSILessonsResponse {
+  mode: "off" | "shadow" | "inject" | string;
+  lessons: RSILesson[];
+  count: number;
+  usage: { shadow: number; inject: number };
+}
+
 // ---- Agents ----
 export interface Agent {
   id: string;

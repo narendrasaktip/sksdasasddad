@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -33,13 +34,78 @@ func rsiLessonsMode() string {
 	}
 }
 
+// rsiLessonsSettingKey stores the operator-selected mode in the settings table;
+// when absent the env default (ARTEX_RSI_LESSONS) applies.
+const rsiLessonsSettingKey = "rsi_lessons_mode"
+
+func (s *Server) rsiLessonsMode() string {
+	if s != nil && s.m != nil && s.m.pg != nil {
+		if v, ok, err := s.m.pg.GetSetting(rsiLessonsSettingKey); err == nil && ok {
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "off", "shadow", "inject":
+				return strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+	}
+	return rsiLessonsMode()
+}
+
+// rsiLessonsList returns the current mode, every visible lesson and usage stats
+// for the System Settings RSI panel.
+func (s *Server) rsiLessonsList(w http.ResponseWriter, r *http.Request) {
+	if s.m == nil || s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	lessons, err := s.m.pg.AllLessons(r.Context(), 100)
+	if err != nil {
+		log.Printf("[rsi] lesson list: %v", err)
+		writeErr(w, 500, err.Error())
+		return
+	}
+	usage, _ := s.m.pg.LessonUsageSummary(r.Context())
+	writeJSON(w, 200, map[string]any{
+		"mode":    s.rsiLessonsMode(),
+		"lessons": lessons,
+		"count":   len(lessons),
+		"usage":   usage,
+	})
+}
+
+// rsiLessonsSetMode persists the operator mode (off | shadow | inject). It
+// affects new tasks / rebuilt agent bundles, not a running task's live prompt.
+func (s *Server) rsiLessonsSetMode(w http.ResponseWriter, r *http.Request) {
+	if s.m == nil || s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid json")
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode != "off" && mode != "shadow" && mode != "inject" {
+		writeErr(w, 400, "mode must be off, shadow or inject")
+		return
+	}
+	if err := s.m.pg.SetSetting(rsiLessonsSettingKey, mode); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	log.Printf("[rsi] lessons mode set to %s", mode)
+	writeJSON(w, 200, map[string]any{"mode": mode})
+}
+
 // wireTaskLessons selects the lessons visible to a task and, in inject mode,
 // attaches the rendered block to the planner and worker. The block is
 // code-owned: it is appended after the rendered prompt and cannot be removed
 // by editing the prompt in the UI. Usage is logged in both modes so a later
 // comparison can tell which tasks saw which lessons.
 func (s *Server) wireTaskLessons(t *Task, wk *agent.Worker, pl *agent.Planner) {
-	mode := rsiLessonsMode()
+	mode := s.rsiLessonsMode()
 	if mode == "off" || t == nil {
 		return
 	}
@@ -85,7 +151,7 @@ func (s *Server) taskLessons(w http.ResponseWriter, r *http.Request) {
 	}
 	block, _ := db.RenderLessons(lessons, 1800)
 	writeJSON(w, 200, map[string]any{
-		"mode":    rsiLessonsMode(),
+		"mode":    s.rsiLessonsMode(),
 		"lessons": lessons,
 		"block":   block,
 		"count":   len(lessons),

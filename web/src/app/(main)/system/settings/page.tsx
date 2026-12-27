@@ -20,6 +20,7 @@ import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSend
 import type { Settings } from "@/lib/types";
 
 import { NoiseProfileCard } from "./noise-profile-card";
+import { RSILessonsCard } from "./rsi-lessons-card";
 import { SharedBrowserCard } from "./shared-browser-card";
 import { SSRFVerificationCard } from "./ssrf-verification-card";
 import { StealthCard } from "./stealth-card";
@@ -867,6 +868,7 @@ export default function SystemSettingsPage() {
 
             <NoiseProfileCard />
             <StealthCard />
+            <RSILessonsCard />
             <SharedBrowserCard />
             <SSRFVerificationCard />
           </div>

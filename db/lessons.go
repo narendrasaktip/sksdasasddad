@@ -478,6 +478,67 @@ func (d *DB) TaskLessons(ctx context.Context, taskID int64, limit int) ([]Lesson
 	return out, rows.Err()
 }
 
+// AllLessons lists every non-retired lesson (across categories/companies) with
+// its support and evidence, newest first, for the System Settings RSI panel.
+func (d *DB) AllLessons(ctx context.Context, limit int) ([]Lesson, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := d.QueryContext(ctx, `
+		SELECT l.id, l.kind, l.cue, l.action,
+		       COALESCE(l.category_id,0), COALESCE(l.company_id,0), l.status,
+		       (SELECT COUNT(*) FROM rsi_lesson_evidence e
+		        WHERE e.lesson_id=l.id AND e.withdrawn_at IS NULL) AS support,
+		       COALESCE((
+		           SELECT jsonb_agg(e.source_kind || ':' || e.source_id::text ||
+		                  CASE WHEN e.detail <> '' THEN ' (' || e.detail || ')' ELSE '' END
+		                  ORDER BY e.source_kind, e.source_id)
+		           FROM rsi_lesson_evidence e
+		           WHERE e.lesson_id=l.id AND e.withdrawn_at IS NULL
+		       ), '[]'::jsonb)
+		FROM rsi_lessons l
+		WHERE l.status <> 'retired'
+		ORDER BY l.updated_at DESC, l.id DESC
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Lesson{}
+	for rows.Next() {
+		var l Lesson
+		var evidence []byte
+		if err := rows.Scan(&l.ID, &l.Kind, &l.Cue, &l.Action,
+			&l.CategoryID, &l.CompanyID, &l.Status, &l.Support, &evidence); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(evidence, &l.Evidence); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// LessonUsageSummary counts how many tasks considered lessons per mode.
+func (d *DB) LessonUsageSummary(ctx context.Context) (map[string]int, error) {
+	rows, err := d.QueryContext(ctx, `SELECT mode, COUNT(DISTINCT task_id) FROM rsi_lesson_usage GROUP BY mode`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{"shadow": 0, "inject": 0}
+	for rows.Next() {
+		var mode string
+		var n int
+		if err := rows.Scan(&mode, &n); err != nil {
+			return nil, err
+		}
+		out[mode] = n
+	}
+	return out, rows.Err()
+}
+
 // LogLessonUsage records that these lessons were considered for a task in the
 // given mode (shadow = logged only, inject = appended to the prompt).
 func (d *DB) LogLessonUsage(ctx context.Context, taskID int64, lessonIDs []int64, mode string) error {
