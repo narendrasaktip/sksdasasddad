@@ -97,6 +97,12 @@ func strParam(desc string) map[string]any {
 	return map[string]any{"type": "string", "description": desc}
 }
 
+// taskIDParam accepts either a numeric or string task id; the delegating
+// handlers normalize it with parseProfileID before resolving the task.
+func taskIDParam(desc string) map[string]any {
+	return map[string]any{"type": []any{"string", "integer"}, "description": desc + " (string or integer id)"}
+}
+
 // parseProfileID reads an LLM profile id from a tool arg that may arrive as a JSON
 // number (5) or a numeric string ("5"); returns 0 when absent/unparseable.
 func parseProfileID(raw json.RawMessage) int64 {
@@ -158,15 +164,18 @@ func wrTool(name, desc string, schema map[string]any, run func(context.Context, 
 // cross-task read reuses the exact in-task logic against another task.
 func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick func(*agent.ToolSet) actool.CoreTool) (actool.Result, error) {
 	var head struct {
-		TaskID string `json:"task_id"`
+		TaskID json.RawMessage `json:"task_id"`
 	}
 	_ = json.Unmarshal(in, &head)
-	if strings.TrimSpace(head.TaskID) == "" {
-		return actool.Errorf("task_id is required"), nil
+	taskNum := parseProfileID(head.TaskID)
+	if taskNum <= 0 {
+		return actool.Errorf("task_id is required (string or integer task id)"), nil
 	}
-	t, ok := s.m.Task(head.TaskID)
+	head.TaskID = json.RawMessage(strconv.FormatInt(taskNum, 10))
+	idStr := strconv.FormatInt(taskNum, 10)
+	t, ok := s.m.Task(idStr)
 	if !ok {
-		return actool.Errorf("task not found: " + head.TaskID), nil
+		return actool.Errorf("task not found: " + idStr), nil
 	}
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(in, &m)
@@ -451,26 +460,27 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 
 func (s *Server) toolPauseTask() actool.CoreTool {
 	return wrTool("pause_task", "Pause the given task (stops its planner/worker loops).",
-		objSchema(map[string]any{"task_id": strParam("the id of the task to pause")}, "task_id"),
+		objSchema(map[string]any{"task_id": taskIDParam("the id of the task to pause")}, "task_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
-				TaskID string `json:"task_id"`
+				TaskID json.RawMessage `json:"task_id"`
 			}
 			_ = json.Unmarshal(in, &a)
-			t, ok := s.m.Task(a.TaskID)
+			idStr := strconv.FormatInt(parseProfileID(a.TaskID), 10)
+			t, ok := s.m.Task(idStr)
 			if !ok {
-				return actool.Errorf("task not found: " + a.TaskID), nil
+				return actool.Errorf("task not found: " + idStr), nil
 			}
 			if _, err := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text("task paused: " + a.TaskID), nil
+			return actool.Text("task paused: " + idStr), nil
 		})
 }
 
 func (s *Server) toolGetTaskGraph() actool.CoreTool {
 	return roTool("get_task_graph", "Read the exploration-graph overview of the given task (same as graph_overview: asset counts / frontier / findings / coverage etc.), selecting the task via task_id.",
-		objSchema(map[string]any{"task_id": strParam("task id")}, "task_id"),
+		objSchema(map[string]any{"task_id": taskIDParam("task id")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).GraphOverviewTool)
 		})
@@ -478,7 +488,7 @@ func (s *Server) toolGetTaskGraph() actool.CoreTool {
 
 func (s *Server) toolListTaskFindings() actool.CoreTool {
 	return roTool("list_task_findings", "Read the confirmed vulnerabilities of the given task (with flags/PoCs; each carries id/task_id/intent_id/vulnclass/severity/summary/status), selecting the task via task_id.",
-		objSchema(map[string]any{"task_id": strParam("task id")}, "task_id"),
+		objSchema(map[string]any{"task_id": taskIDParam("task id")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).ListFindingsTool)
 		})
@@ -488,7 +498,7 @@ func (s *Server) toolAddHint() actool.CoreTool {
 	return wrTool("add_task_hint", "Inject a strategic hint into the given task (that task's planner will read it when generating intents next round).\n"+
 		"★Batch first: submit several hints at once in the hints array (returns an ids array, same length and order as hints, failed entries id=0); for a single hint, omit hints and pass the top-level text directly.",
 		objSchema(map[string]any{
-			"task_id":      strParam("task id"),
+			"task_id":      taskIDParam("task id"),
 			"hints":        map[string]any{"type": "array", "description": "[Prefer this] Array of hints; each element has the same fields as the top level (text/asset_ids/traffic_refs).", "items": objSchema(map[string]any{"text": strParam("hint text"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()})},
 			"text":         strParam("[single] hint text"),
 			"traffic_refs": agent.HintTrafficSchema(),
@@ -503,7 +513,7 @@ func (s *Server) toolGetWorkerTrace() actool.CoreTool {
 	return roTool("get_task_worker_trace",
 		"View how one work (intent) in the given task ran: get_task_worker_trace(task_id, intent_id) shows step summaries; then pass step_ids=[...] to fetch the full content of those steps (at most 5 per call; passing more returns only the first 5).",
 		objSchema(map[string]any{
-			"task_id":   strParam("task id"),
+			"task_id":   taskIDParam("task id"),
 			"intent_id": map[string]any{"type": "integer", "description": "intent id (the work within that task)"},
 			"step_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "optional: step ids to fetch full content for (at most 5 per call; passing more returns only the first 5, the rest are listed in omitted_step_ids)"},
 		}, "task_id", "intent_id"),
@@ -514,7 +524,7 @@ func (s *Server) toolGetWorkerTrace() actool.CoreTool {
 
 func (s *Server) toolListWorkerTraces() actool.CoreTool {
 	return roTool("list_task_worker_traces", "List which works (intents) have run in the given task + each one's step count, to find which works are worth reviewing (then use get_task_worker_trace).",
-		objSchema(map[string]any{"task_id": strParam("task id")}, "task_id"),
+		objSchema(map[string]any{"task_id": taskIDParam("task id")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).ListWorkerTracesTool)
 		})
@@ -522,7 +532,7 @@ func (s *Server) toolListWorkerTraces() actool.CoreTool {
 
 func (s *Server) toolSearchWorkerTraces() actool.CoreTool {
 	return roTool("search_task_worker_traces", "Search the execution traces of all works in the given task by keyword (returns matching step summaries + intent_id).",
-		objSchema(map[string]any{"task_id": strParam("task id"), "q": strParam("search keyword")}, "task_id", "q"),
+		objSchema(map[string]any{"task_id": taskIDParam("task id"), "q": strParam("search keyword")}, "task_id", "q"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).SearchWorkerTracesTool)
 		})
@@ -532,7 +542,7 @@ func (s *Server) toolGetTaskNodeDetail() actool.CoreTool {
 	return roTool("get_task_node_detail",
 		"Read the full content of one exploration-graph node in the given task (finding/fact/intent/goal: summary + details/evidence/PoC). id is the exploration node id (e.g. as returned by report_finding, or the id in list_task_findings). Use it to fetch a vulnerability's full evidence before writing its report.",
 		objSchema(map[string]any{
-			"task_id": strParam("task id"),
+			"task_id": taskIDParam("task id"),
 			"id":      map[string]any{"type": "integer", "description": "exploration-graph node id (not an asset id)"},
 		}, "task_id", "id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {

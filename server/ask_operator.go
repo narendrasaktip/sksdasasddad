@@ -108,8 +108,58 @@ func (s *Server) toolAskOperator() actool.CoreTool {
 					log.Printf("[ask_operator] task %s intent #%d pause failed: %v", t.ID, ri.IntentID, err)
 				}
 			}()
+			if timeout := askOperatorHandoffTimeout(); timeout > 0 {
+				go s.autoContinueAfterAskOperator(t.ID, ri.IntentID, timeout)
+			}
 			return actool.Text("Question delivered to the operator. This intent is pausing now: finish your current step, record everything you already know as facts, and stop. The operator's reply will resume this run and arrive as your next input."), nil
 		})
+}
+
+// askOperatorHandoffTimeout is how long an ask_operator pause waits for a human
+// reply before the server auto-continues the intent with an explicit "operator
+// unavailable" instruction (so unattended tasks do not sit pending forever).
+// Configurable via ARTEX_ASK_OPERATOR_TIMEOUT_SECONDS; default 600s; 0 disables.
+func askOperatorHandoffTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("ARTEX_ASK_OPERATOR_TIMEOUT_SECONDS"))
+	if raw == "" {
+		return 10 * time.Minute
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 10 * time.Minute
+	}
+	if n == 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Second
+}
+
+// autoContinueAfterAskOperator resumes a still-paused intent after the operator
+// handoff timeout. If the operator already replied (intent no longer paused) or
+// the task was paused/stopped, it does nothing.
+func (s *Server) autoContinueAfterAskOperator(taskID string, intentID int64, timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-s.ctx.Done():
+		return
+	}
+	t, ok := s.m.Task(taskID)
+	if !ok || t == nil || s.engine.IsDeleting(taskID) || s.engine.IsPaused(taskID) || isTerminalStatus(t.lifecycleSnapshot().Status) {
+		return
+	}
+	node, err := t.Store.GetNode(intentID)
+	if err != nil || node == nil || node.Kind != "intent" || node.State != "paused" {
+		return
+	}
+	reason := fmt.Sprintf("The operator did not reply to ask_operator within %s. Do not wait any longer: record the missing input/blocker as an inferred fact (if useful, call report_planning_wait), continue any independent in-scope work you can do, or call finish_work and stop with a concise summary.", timeout.Round(time.Second))
+	reqID := fmt.Sprintf("auto-operator-timeout-%d-%d", intentID, time.Now().Unix())
+	if err := s.engine.runDetachedIntent(s.ctx, t, intentID, reqID, reason, reason); err != nil {
+		log.Printf("[ask_operator] task %s intent #%d auto-continue failed: %v", taskID, intentID, err)
+		return
+	}
+	log.Printf("[ask_operator] task %s intent #%d operator handoff timed out after %s; auto-continued with blocker guidance", taskID, intentID, timeout)
 }
 
 // commandTargets reads the network targets of a free text with the gate's
