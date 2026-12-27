@@ -356,6 +356,10 @@ if wait_health; then
     # setup token printed below is the CURRENT process's token (a fresh instance
     # prints a new token on every start while no admin password is set).
     wait_health || { echo 'ARTEX did not return healthy after hardening restart.' >&2; exit 1; }
+    # Reclaim old build cache/images after a successful deploy so repeated
+    # rebuilds on a small disk cannot fill the VPS; live images are kept.
+    docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
+    docker image prune -f >/dev/null 2>&1 || true
     echo
     if ((IP_MODE)); then
       echo "ARTEX ready: http://<VPS_PUBLIC_IP>:8787/"

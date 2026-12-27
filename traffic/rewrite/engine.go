@@ -97,7 +97,25 @@ func (s *Set) Apply(phase Phase, in Input) Result {
 	// A protocol upgrade (WebSocket handshake) is never rewritten.
 	upgrade := len(in.Request.Header.Values("Upgrade")) > 0
 	for _, r := range s.rules(phase) {
+		if s.errors.Suppressed(r.id) {
+			x.skip(r, ReasonCircuitOpen)
+			continue
+		}
+		before := len(x.lines)
 		x.applyRule(r, upgrade)
+		failed, applied := false, false
+		for _, l := range x.lines[before:] {
+			if l.Outcome == OutcomeError {
+				failed = true
+				break
+			}
+			if l.Outcome == OutcomeApplied {
+				applied = true
+			}
+		}
+		if applied && !failed {
+			s.NoteSuccess(r.id)
+		}
 	}
 	// The trace keeps the body of the last body action of the phase only.
 	last := -1

@@ -81,10 +81,19 @@ func (s *Set) LoadErrors() map[int64]string {
 }
 
 // NoteError records a run-time error of a rule seen outside the engine, such
-// as the transport failure of a request the rule rewrote.
+// as the transport failure of a request the rule rewrote, and opens the rule's
+// circuit breaker after enough consecutive errors.
 func (s *Set) NoteError(id int64, class string) {
 	if s != nil {
 		s.errors.record(id, class)
+	}
+}
+
+// NoteSuccess clears a rule's consecutive-failure breaker state after a rule
+// applied without error.
+func (s *Set) NoteSuccess(id int64) {
+	if s != nil {
+		s.errors.success(id)
 	}
 }
 
@@ -101,7 +110,17 @@ type LastError struct {
 type ErrorLog struct {
 	mu sync.Mutex
 	m  map[int64]LastError
+	// Circuit breaker: after circuitFailThreshold consecutive errors a rule is
+	// skipped for circuitCooldown so a broken transform cannot fail every
+	// request the host sends. A successful application closes it again.
+	fails     map[int64]int
+	openUntil map[int64]time.Time
 }
+
+const (
+	circuitFailThreshold = 3
+	circuitCooldown      = 5 * time.Minute
+)
 
 func (l *ErrorLog) record(id int64, class string) {
 	if l == nil {
@@ -111,9 +130,51 @@ func (l *ErrorLog) record(id int64, class string) {
 	if l.m == nil {
 		l.m = map[int64]LastError{}
 	}
-	l.m[id] = LastError{Class: class, At: time.Now(), Count: l.m[id].Count + 1}
+	if l.fails == nil {
+		l.fails = map[int64]int{}
+	}
+	if l.openUntil == nil {
+		l.openUntil = map[int64]time.Time{}
+	}
+	now := time.Now()
+	l.m[id] = LastError{Class: class, At: now, Count: l.m[id].Count + 1}
+	l.fails[id]++
+	if l.fails[id] >= circuitFailThreshold {
+		l.openUntil[id] = now.Add(circuitCooldown)
+		l.fails[id] = 0
+	}
 	l.mu.Unlock()
 }
+
+// Suppressed reports whether the rule's circuit is currently open.
+func (l *ErrorLog) Suppressed(id int64) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	until, ok := l.openUntil[id]
+	if !ok {
+		return false
+	}
+	if time.Now().Before(until) {
+		return true
+	}
+	delete(l.openUntil, id)
+	return false
+}
+
+func (l *ErrorLog) success(id int64) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	delete(l.fails, id)
+	delete(l.openUntil, id)
+	l.mu.Unlock()
+}
+
+// Forget drops an edited/deleted rule from both the error and breaker state.
 
 // Get returns the last error of a rule, ok=false when it has none.
 func (l *ErrorLog) Get(id int64) (LastError, bool) {
@@ -127,5 +188,7 @@ func (l *ErrorLog) Get(id int64) (LastError, bool) {
 func (l *ErrorLog) Forget(id int64) {
 	l.mu.Lock()
 	delete(l.m, id)
+	delete(l.fails, id)
+	delete(l.openUntil, id)
 	l.mu.Unlock()
 }

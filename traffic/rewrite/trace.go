@@ -17,6 +17,7 @@ const (
 // Reasons of a skipped line.
 const (
 	ReasonStream           = "not rewritten: stream"
+	ReasonCircuitOpen      = "not rewritten: rule circuit open"
 	ReasonBinary           = "not rewritten: binary"
 	ReasonBodyTooLarge     = "not rewritten: body too large"
 	ReasonContentEncoding  = "not rewritten: content-encoding"
