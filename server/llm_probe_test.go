@@ -91,6 +91,34 @@ func TestLLMProfileProberRecoversAfterConsecutiveSuccesses(t *testing.T) {
 	}
 }
 
+func TestLLMProfileProberBacksOffAndDoesNotProbeEveryTick(t *testing.T) {
+	reg := llmpool.NewRegistry(nil, nil)
+	reg.Restore(1, llmpool.State{Trips: 1, OpenUntil: time.Now().Add(30 * time.Minute)})
+	prov := &fakeProbeProvider{fail: errors.New("context deadline exceeded")}
+	p := &llmProfileProber{
+		profiles:    func() ([]*db.LLMProfile, error) { return []*db.LLMProfile{{ID: 1, Name: "dead"}}, nil },
+		provider:    func(int64) (llm.Provider, bool) { return prov, true },
+		health:      reg,
+		timeout:     time.Second,
+		successes:   2,
+		backoffBase: time.Minute,
+		okStreak:    map[int64]int{},
+		failStreak:  map[int64]int{},
+		nextProbe:   map[int64]time.Time{},
+		lastProbed:  map[int64]time.Time{},
+	}
+	ctx := context.Background()
+	p.probePass(ctx)
+	p.probePass(ctx)
+	p.probePass(ctx)
+	if prov.called != 1 {
+		t.Fatalf("failing profile was probed %d times, want 1 within backoff window", prov.called)
+	}
+	if !reg.IsOpen(1) {
+		t.Fatal("profile must stay open after failed probe")
+	}
+}
+
 func TestLLMProfileProberIgnoresHealthyProfiles(t *testing.T) {
 	reg := llmpool.NewRegistry(nil, nil)
 	prov := &fakeProbeProvider{}

@@ -53,14 +53,42 @@ func llmProbeTimeout() time.Duration {
 // llmProfileProber runs the periodic recovery probes. The fields are functions so
 // the pass is unit-testable without a server or database.
 type llmProfileProber struct {
-	profiles   func() ([]*db.LLMProfile, error)
-	provider   func(id int64) (llm.Provider, bool)
-	health     *llmpool.Registry
-	timeout    time.Duration
-	successes  int
-	mu         sync.Mutex
-	okStreak   map[int64]int
-	lastProbed map[int64]time.Time
+	profiles    func() ([]*db.LLMProfile, error)
+	provider    func(id int64) (llm.Provider, bool)
+	health      *llmpool.Registry
+	timeout     time.Duration
+	successes   int
+	backoffBase time.Duration // 0 disables probe scheduling backoff (tests)
+	mu          sync.Mutex
+	okStreak    map[int64]int
+	failStreak  map[int64]int
+	nextProbe   map[int64]time.Time
+	lastProbed  map[int64]time.Time
+}
+
+// probeBackoff returns the delay before probing a still-failing profile again:
+// the base interval escalates 1x, 2x, 5x, 10x (capped at 15m) so a dead
+// endpoint is not hit and logged every 30 seconds forever.
+func probeBackoff(base time.Duration, streak int) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	mult := 1
+	switch {
+	case streak <= 1:
+		mult = 1
+	case streak == 2:
+		mult = 2
+	case streak == 3:
+		mult = 5
+	default:
+		mult = 10
+	}
+	d := base * time.Duration(mult)
+	if d > 15*time.Minute {
+		d = 15 * time.Minute
+	}
+	return d
 }
 
 func newLLMProfileProber(s *Server) *llmProfileProber {
@@ -75,11 +103,14 @@ func newLLMProfileProber(s *Server) *llmProfileProber {
 			prov, _, ok := s.providerForProfile(id)
 			return prov, ok
 		},
-		health:     s.llmHealth,
-		timeout:    llmProbeTimeout(),
-		successes:  llmProbeSuccesses(),
-		okStreak:   map[int64]int{},
-		lastProbed: map[int64]time.Time{},
+		health:      s.llmHealth,
+		timeout:     llmProbeTimeout(),
+		successes:   llmProbeSuccesses(),
+		backoffBase: llmProbeInterval(),
+		okStreak:    map[int64]int{},
+		failStreak:  map[int64]int{},
+		nextProbe:   map[int64]time.Time{},
+		lastProbed:  map[int64]time.Time{},
 	}
 }
 
@@ -102,6 +133,17 @@ func (p *llmProfileProber) probePass(ctx context.Context) []int64 {
 	if p == nil || p.health == nil {
 		return nil
 	}
+	p.mu.Lock()
+	if p.okStreak == nil {
+		p.okStreak = map[int64]int{}
+	}
+	if p.failStreak == nil {
+		p.failStreak = map[int64]int{}
+	}
+	if p.nextProbe == nil {
+		p.nextProbe = map[int64]time.Time{}
+	}
+	p.mu.Unlock()
 	profiles, err := p.profiles()
 	if err != nil {
 		return nil
@@ -115,26 +157,50 @@ func (p *llmProfileProber) probePass(ctx context.Context) []int64 {
 		}
 		st, tracked := snapshot[prof.ID]
 		if !tracked || (st.Trips == 0 && st.Fails == 0 && st.OpenUntil.IsZero()) {
-			p.clearStreak(prof.ID)
+			p.clearScheduling(prof.ID)
 			continue
 		}
 		prov, ok := p.provider(prof.ID)
 		if !ok {
 			continue
 		}
+		if p.backoffBase > 0 {
+			p.mu.Lock()
+			next := p.nextProbe[prof.ID]
+			p.mu.Unlock()
+			if now.Before(next) {
+				continue
+			}
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, p.timeout)
 		err := probeLLMProfile(probeCtx, prov)
 		cancel()
 		if err != nil {
 			p.clearStreak(prof.ID)
+			p.mu.Lock()
+			p.failStreak[prof.ID]++
+			streak := p.failStreak[prof.ID]
+			if p.backoffBase > 0 {
+				p.nextProbe[prof.ID] = now.Add(probeBackoff(p.backoffBase, streak))
+			}
+			p.mu.Unlock()
 			// Keep the profile skipped while it is still broken, with the
 			// circuit breaker's own error recording so the UI shows the state.
 			p.health.FailProbe(prof.ID, "probe: "+llmpool.TrimErr(err))
-			slog.Warn("[llmpool] profile probe failed; keeping profile disabled",
-				"profile_id", prof.ID, "name", prof.Name, "reason", llmpool.TrimErr(err))
+			// Log the first failure and then only occasionally so a dead
+			// endpoint cannot flood the log every probe interval.
+			if streak == 1 || streak%10 == 0 {
+				slog.Warn("[llmpool] profile probe failed; keeping profile disabled",
+					"profile_id", prof.ID, "name", prof.Name, "reason", llmpool.TrimErr(err), "failures", streak)
+			} else {
+				slog.Debug("[llmpool] profile probe failed",
+					"profile_id", prof.ID, "name", prof.Name, "reason", llmpool.TrimErr(err), "failures", streak)
+			}
 			continue
 		}
 		p.mu.Lock()
+		delete(p.failStreak, prof.ID)
+		delete(p.nextProbe, prof.ID)
 		p.okStreak[prof.ID]++
 		streak := p.okStreak[prof.ID]
 		p.lastProbed[prof.ID] = now
@@ -160,6 +226,14 @@ func (p *llmProfileProber) probePass(ctx context.Context) []int64 {
 func (p *llmProfileProber) clearStreak(id int64) {
 	p.mu.Lock()
 	delete(p.okStreak, id)
+	p.mu.Unlock()
+}
+
+func (p *llmProfileProber) clearScheduling(id int64) {
+	p.mu.Lock()
+	delete(p.okStreak, id)
+	delete(p.failStreak, id)
+	delete(p.nextProbe, id)
 	p.mu.Unlock()
 }
 
