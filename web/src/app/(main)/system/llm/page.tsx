@@ -98,8 +98,39 @@ function cooldownText(secs: number) {
 // The "healthy or not" badge a profile shows on its card. A profile without a Key cannot send any request at all — say that before the breaker;
 // the exception is Ollama, a keyless local server that IS callable without a key. The other states come from the pool's breaker
 // records (with polling off no new records appear, so "healthy" = no known failure).
-type Health = { label: string; cls: string; hint?: string };
+type Health = { label: string; cls: string; hint?: string; inactive?: boolean };
 function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
+  if (p.disabled) {
+    return {
+      label: t("Disabled (manual)"),
+      cls: "border-muted-foreground/40 text-muted-foreground",
+      hint: t("Manually disabled; no requests are sent to this profile until it is enabled again."),
+      inactive: true,
+    };
+  }
+  const state = p.breaker_state ?? m?.state ?? "ok";
+  const cooldown = p.breaker_cooldown_secs ?? m?.cooldown_secs ?? 0;
+  const lastError = p.breaker_last_error || m?.last_error;
+  if (state === "tripped" || state === "disabled") {
+    const cd = cooldown > 0 ? cooldownText(cooldown) : "";
+    const label = p.breaker_timeout
+      ? cd
+        ? t("Auto-disabled · timeout · {cooldown}", { cooldown: cd })
+        : t("Auto-disabled · timeout")
+      : cd
+        ? t("Auto-disabled · cooling {cooldown}", { cooldown: cd })
+        : t("Auto-disabled");
+    return {
+      label,
+      cls: "border-destructive/50 text-destructive",
+      hint: lastError
+        ? t("Skipped after repeated failures; recovery probe will re-enable it when stable. Last error: {error}", {
+            error: lastError,
+          })
+        : t("Skipped after repeated failures; recovery probe will re-enable it when stable."),
+      inactive: true,
+    };
+  }
   if (!p.api_key_hint && p.format !== "ollama") {
     return {
       label: t("No Key configured"),
@@ -107,19 +138,11 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
       hint: t("No API Key set; cannot be called"),
     };
   }
-  if (m?.state === "tripped") {
+  if (state === "degraded" || m?.state === "degraded") {
     return {
-      label:
-        m.cooldown_secs > 0 ? t("Tripped · {cooldown}", { cooldown: cooldownText(m.cooldown_secs) }) : t("Tripped"),
-      cls: "border-destructive/50 text-destructive",
-      hint: m.last_error,
-    };
-  }
-  if (m?.state === "degraded") {
-    return {
-      label: t("Degraded · failed {count} times", { count: m.fails }),
+      label: t("Degraded · failed {count} times", { count: p.breaker_fails ?? m?.fails ?? 0 }),
       cls: "border-amber-500/50 text-amber-600 dark:text-amber-400",
-      hint: m.last_error,
+      hint: lastError,
     };
   }
   return { label: t("Healthy"), cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
@@ -1132,6 +1155,10 @@ export default function LLMPage() {
     void load();
   }, [load]);
 
+  // Refresh breaker health in the background so a profile that auto-disables
+  // (or recovers) updates its badge without a manual reload.
+  React.useEffect(() => setVisibleInterval(() => void loadPool(), 30_000), [loadPool]);
+
   // The health badge on each card reads pool state by profile id.
   const health = React.useMemo(() => {
     const m = new Map<string, LLMPoolMember>();
@@ -1238,7 +1265,7 @@ export default function LLMPage() {
                   className={cn(
                     "cursor-pointer gap-0 py-4 outline-none transition-colors hover:border-foreground/30",
                     p.is_default && "border-amber-400/50 bg-amber-400/5",
-                    p.disabled && "opacity-60",
+                    (p.disabled || h.inactive) && "opacity-60",
                   )}
                 >
                   <CardContent className="grid gap-2 px-4">

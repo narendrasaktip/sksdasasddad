@@ -740,6 +740,15 @@ type LLMProfileDTO struct {
 	// window). Per item attempts: 0=inherit the global policy | -1=disable that retry
 	// layer | >0=count; interval_ms: 0=default exponential backoff | >0=use that fixed millisecond interval. All zero = fully follow the global policy, i.e. the historical behavior.
 	Retry db.RetryOverride `json:"retry"`
+	// Breaker health for the profile card: ok / degraded / tripped / disabled.
+	// tripped = the circuit breaker auto-disabled it (e.g. repeated timeouts)
+	// until the cooldown/probe recovers; disabled = manual switch off.
+	BreakerState        string `json:"breaker_state,omitempty"`
+	BreakerFails        int    `json:"breaker_fails,omitempty"`
+	BreakerTrips        int    `json:"breaker_trips,omitempty"`
+	BreakerCooldownSecs int    `json:"breaker_cooldown_secs,omitempty"`
+	BreakerLastError    string `json:"breaker_last_error,omitempty"`
+	BreakerTimeout      bool   `json:"breaker_timeout,omitempty"`
 	// Cost ledger prices, EUR per 1M tokens; 0 = unset.
 	PriceInputPerM      float64 `json:"price_input_per_m"`
 	PriceOutputPerM     float64 `json:"price_output_per_m"`

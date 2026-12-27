@@ -1309,6 +1309,13 @@ export interface LLMProfile {
   pool_exclude?: boolean;
   // true = excluded from active selection and failover pool; stays listed for editing.
   disabled?: boolean;
+  // Live circuit-breaker state from GET /api/llm/profiles: ok | degraded | tripped | disabled.
+  breaker_state?: "ok" | "degraded" | "tripped" | "disabled";
+  breaker_fails?: number;
+  breaker_trips?: number;
+  breaker_cooldown_secs?: number;
+  breaker_last_error?: string;
+  breaker_timeout?: boolean;
   // true (default) = streaming (SSE) | false = genuinely non-streaming (stream:false, one-shot response).
   streaming?: boolean;
   // Cost ledger: EUR per 1M tokens (0/absent = unset).
@@ -1369,7 +1376,7 @@ export interface LLMPoolMember {
   priority: number;
   active: boolean; // whether this is the currently active profile (always chain head)
   excluded: boolean; // pool_exclude: not part of the pool
-  state: "ok" | "degraded" | "tripped";
+  state: "ok" | "degraded" | "tripped" | "disabled";
   fails: number;
   trips: number;
   cooldown_secs: number;

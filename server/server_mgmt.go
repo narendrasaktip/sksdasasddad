@@ -2161,7 +2161,12 @@ func (s *Server) pgListProfiles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"profiles": llmProfileDTOs(ps)})
+	// fillProfileBreakerHealth attaches the live circuit-breaker state to each
+	// profile DTO so the profile card always shows whether a profile is active,
+	// auto-disabled by the breaker (timeout/5xx...) or manually disabled.
+	dtos := llmProfileDTOs(ps)
+	fillProfileBreakerHealth(dtos, ps, s.llmHealth, time.Now())
+	writeJSON(w, 200, map[string]any{"profiles": dtos})
 }
 
 func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
