@@ -89,7 +89,7 @@ services:
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
       ARTEX_INTENT_BUDGET_TOKENS: ${ARTEX_INTENT_BUDGET_TOKENS:-}
       ARTEX_INTENT_BUDGET_TURNS: ${ARTEX_INTENT_BUDGET_TURNS:-}
-      # RSI lessons: off (default) | shadow (log what would be shown) | inject (append to planner/worker prompts).
+      # RSI lessons: off (default) | shadow | inject | auto (inject proven, shadow fresh).
       # Same-team/category prior outcomes; read when a task's agent bundle is built.
       ARTEX_RSI_LESSONS: ${ARTEX_RSI_LESSONS:-off}
       # Opt-in OpenTelemetry traces over OTLP/HTTP; empty = off. See docs/OPS.md.

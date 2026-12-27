@@ -11,13 +11,17 @@ improver) comes from the awesome-rsi list (lobehub).
 
 ## Modes
 
-`ARTEX_RSI_LESSONS` is read when a task's agent bundle is built:
+| `ARTEX_RSI_LESSONS` is read when a task's agent bundle is built:
 
 | value | behavior |
 |---|---|
 | unset / `off` | no selection, no logging, no prompt change (default) |
 | `shadow` | select lessons and log what would have been shown, without injecting |
 | `inject` | select, log, and append the block to the planner and worker system prompts |
+| `auto` | inject proven lessons (`status='adopted'` or live support ≥ 2), log fresh candidates as `shadow` until corroborated |
+
+The operator can also change the mode from Settings → System → RSI lessons
+(stored in `settings.rsi_lessons_mode`, overriding the env value).
 
 The block is code-owned: it is appended after the rendered prompt, so editing
 the agent prompt in the UI cannot remove it. Changing the flag affects new

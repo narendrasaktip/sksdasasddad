@@ -33,7 +33,7 @@ export function RSILessonsCard() {
     void reload();
   }, [reload]);
 
-  async function setMode(mode: "off" | "shadow" | "inject") {
+  async function setMode(mode: "off" | "shadow" | "inject" | "auto") {
     setSaving(true);
     try {
       await api.setRSILessonsMode(mode);
@@ -64,13 +64,13 @@ export function RSILessonsCard() {
         </CardTitle>
         <CardDescription>
           {t(
-            "Lessons extracted from closed tasks, scoped to the same company/category. Shadow = log what would be shown; Inject = append the lesson block to planner and worker prompts. Applies to new tasks or rebuilt agent bundles.",
+            "Lessons extracted from closed tasks, scoped to the same company/category. Applies to new tasks or rebuilt agent bundles (not a running task's live prompt).",
           )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {(["off", "shadow", "inject"] as const).map((m) => (
+          {(["off", "shadow", "inject", "auto"] as const).map((m) => (
             <Button
               key={m}
               size="sm"
@@ -79,7 +79,13 @@ export function RSILessonsCard() {
               onClick={() => void setMode(m)}
             >
               {saving && mode !== m ? <Loader2Icon className="animate-spin" data-icon="inline-start" /> : null}
-              {m === "off" ? t("Off") : m === "shadow" ? t("Shadow") : t("Inject")}
+              {m === "off"
+                ? t("Off")
+                : m === "shadow"
+                  ? t("Shadow")
+                  : m === "inject"
+                    ? t("Inject")
+                    : t("Auto")}
             </Button>
           ))}
           <span className="ml-auto text-muted-foreground text-xs">
@@ -90,6 +96,23 @@ export function RSILessonsCard() {
             })}
           </span>
         </div>
+        <ul className="space-y-1 rounded-md border bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+          <li>
+            <b className="text-foreground">{t("Off")}</b> — {t("nothing is selected, logged, or injected.")}
+          </li>
+          <li>
+            <b className="text-foreground">{t("Shadow")}</b> —{" "}
+            {t("selects lessons and records which tasks would have seen them, but does NOT change the planner/worker prompt (safe preview).")}
+          </li>
+          <li>
+            <b className="text-foreground">{t("Inject")}</b> —{" "}
+            {t("selects every visible lesson, records usage, and appends the lesson block to the planner and worker system prompts.")}
+          </li>
+          <li>
+            <b className="text-foreground">{t("Auto")}</b> —{" "}
+            {t("injects proven lessons (adopted, or support ≥ 2 live findings/retests) and keeps fresh candidate lessons shadow-only until they are corroborated across tasks.")}
+          </li>
+        </ul>
         {loading ? (
           <div className="text-muted-foreground text-xs">{t("Loading…")}</div>
         ) : !data || data.lessons.length === 0 ? (

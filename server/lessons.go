@@ -20,6 +20,7 @@ import (
 //	off (default)  no selection, no logging, no prompt change
 //	shadow         select lessons and log what would have been shown
 //	inject         select, log, and append the block to planner/worker prompts
+//	auto           inject proven lessons (support >= 2 or adopted), shadow the rest
 //
 // The flag is read per task-bundle build, so changing it needs a new task or a
 // task-agent invalidation, not a restart.
@@ -29,9 +30,31 @@ func rsiLessonsMode() string {
 		return "shadow"
 	case "inject":
 		return "inject"
+	case "auto":
+		return "auto"
 	default:
 		return "off"
 	}
+}
+
+// rsiAutoInjectMinSupport is the evidence threshold for auto mode: lessons
+// corroborated by at least this many live findings/retests (or already marked
+// adopted) are injected; fresher candidate lessons stay shadow-only until they
+// prove themselves across tasks.
+const rsiAutoInjectMinSupport = 2
+
+// partitionAutoLessons splits selected lessons for auto mode: proven lessons
+// (adopted or support >= threshold) go to the prompt; the rest are logged
+// shadow-only so the learning loop still records them.
+func partitionAutoLessons(lessons []db.Lesson) (inject, shadow []db.Lesson) {
+	for _, l := range lessons {
+		if l.Status == "adopted" || l.Support >= rsiAutoInjectMinSupport {
+			inject = append(inject, l)
+		} else {
+			shadow = append(shadow, l)
+		}
+	}
+	return inject, shadow
 }
 
 // rsiLessonsSettingKey stores the operator-selected mode in the settings table;
@@ -42,7 +65,7 @@ func (s *Server) rsiLessonsMode() string {
 	if s != nil && s.m != nil && s.m.pg != nil {
 		if v, ok, err := s.m.pg.GetSetting(rsiLessonsSettingKey); err == nil && ok {
 			switch strings.ToLower(strings.TrimSpace(v)) {
-			case "off", "shadow", "inject":
+			case "off", "shadow", "inject", "auto":
 				return strings.ToLower(strings.TrimSpace(v))
 			}
 		}
@@ -87,8 +110,8 @@ func (s *Server) rsiLessonsSetMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	if mode != "off" && mode != "shadow" && mode != "inject" {
-		writeErr(w, 400, "mode must be off, shadow or inject")
+	if mode != "off" && mode != "shadow" && mode != "inject" && mode != "auto" {
+		writeErr(w, 400, "mode must be off, shadow, inject or auto")
 		return
 	}
 	if err := s.m.pg.SetSetting(rsiLessonsSettingKey, mode); err != nil {
@@ -118,6 +141,27 @@ func (s *Server) wireTaskLessons(t *Task, wk *agent.Worker, pl *agent.Planner) {
 		log.Printf("[rsi] lesson selection failed for task %s: %v", t.ID, err)
 		return
 	}
+	logUsage := func(ids []int64, m string) {
+		if len(ids) == 0 {
+			return
+		}
+		if err := s.m.PG().LogLessonUsage(context.Background(), taskID, ids, m); err != nil {
+			log.Printf("[rsi] lesson usage log failed for task %s: %v", t.ID, err)
+		}
+	}
+	switch mode {
+	case "auto":
+		injectLessons, shadowLessons := partitionAutoLessons(lessons)
+		if block, ids := db.RenderLessons(injectLessons, 1800); block != "" {
+			wk.SetLessonsBlock(block)
+			pl.SetLessonsBlock(block)
+			logUsage(ids, "inject")
+		}
+		if _, ids := db.RenderLessons(shadowLessons, 1800); len(ids) > 0 {
+			logUsage(ids, "shadow")
+		}
+		return
+	}
 	block, ids := db.RenderLessons(lessons, 1800)
 	if block == "" {
 		return
@@ -126,9 +170,7 @@ func (s *Server) wireTaskLessons(t *Task, wk *agent.Worker, pl *agent.Planner) {
 		wk.SetLessonsBlock(block)
 		pl.SetLessonsBlock(block)
 	}
-	if err := s.m.PG().LogLessonUsage(context.Background(), taskID, ids, mode); err != nil {
-		log.Printf("[rsi] lesson usage log failed for task %s: %v", t.ID, err)
-	}
+	logUsage(ids, mode)
 }
 
 // taskLessons returns the lessons visible to one task plus the rendered block.

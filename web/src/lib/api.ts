@@ -1170,7 +1170,7 @@ export const api = {
 
   // ---- RSI lessons (task-category/company cross-task learning) ----
   rsiLessons: () => get<import("@/lib/types").RSILessonsResponse>("/rsi/lessons"),
-  setRSILessonsMode: (mode: "off" | "shadow" | "inject") =>
+  setRSILessonsMode: (mode: "off" | "shadow" | "inject" | "auto") =>
     put<{ mode: string }>("/rsi/lessons/mode", { mode }),
   // ---- app settings (runtime toggles) ----
   ssrfVerification: () => get<{ url: string }>(`/settings/ssrf-verification`),
