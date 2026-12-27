@@ -46,7 +46,13 @@ func main() {
 	proxy.UserAgent = strings.TrimSpace(os.Getenv("ARTEX_EGRESS_USER_AGENT"))
 	proxy.ReadyFile = strings.TrimSpace(os.Getenv("ARTEX_EGRESS_READY_FILE"))
 	if raw := strings.TrimSpace(os.Getenv("ARTEX_EGRESS_UPSTREAMS")); raw != "" {
-		ttl := envInt("ARTEX_EGRESS_ROTATE_SECONDS", 120)
+		// Sticky egress: a WAF clearance (cf_clearance/Turnstile) is bound to the
+		// source IP, so keep one upstream for longer by default (10 min); a
+		// target 403/429/503 still rotates immediately via noteBlock.
+		ttl := envInt("ARTEX_EGRESS_STICKY_SECONDS", 600)
+		if ttl <= 0 {
+			ttl = envInt("ARTEX_EGRESS_ROTATE_SECONDS", 120)
+		}
 		pool, perr := outbound.New(raw, time.Duration(ttl)*time.Second)
 		if perr != nil {
 			log.Fatalf("[egress-proxy] invalid ARTEX_EGRESS_UPSTREAMS: %v", perr)

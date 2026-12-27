@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -34,21 +35,24 @@ type wafHTTPInput struct {
 	Body            string            `json:"body"`
 	Impersonate     string            `json:"impersonate"`
 	Cookies         map[string]string `json:"cookies"`
+	ResetCookies    bool              `json:"reset_cookies"`
 	FollowRedirects bool              `json:"follow_redirects"`
 	TimeoutMS       int               `json:"timeout_ms"`
 }
 
 type wafHTTPOutput struct {
-	Status      int           `json:"status"`
-	StatusLine  string        `json:"status_line,omitempty"`
-	Headers     []wire.Header `json:"headers,omitempty"`
-	Body        string        `json:"body,omitempty"`
-	SetCookies  []string      `json:"set_cookies,omitempty"`
-	DurationMS  int64         `json:"duration_ms"`
-	Truncated   bool          `json:"truncated,omitempty"`
-	ExchangeID  string        `json:"exchange_id,omitempty"`
-	Impersonate string        `json:"impersonate"`
-	Error       string        `json:"error,omitempty"`
+	Status        int           `json:"status"`
+	StatusLine    string        `json:"status_line,omitempty"`
+	Headers       []wire.Header `json:"headers,omitempty"`
+	Body          string        `json:"body,omitempty"`
+	SetCookies    []string      `json:"set_cookies,omitempty"`
+	DurationMS    int64         `json:"duration_ms"`
+	Truncated     bool          `json:"truncated,omitempty"`
+	ExchangeID    string        `json:"exchange_id,omitempty"`
+	Impersonate   string        `json:"impersonate"`
+	CookiesReused int           `json:"cookies_reused,omitempty"`
+	CookiesSaved  int           `json:"cookies_saved,omitempty"`
+	Error         string        `json:"error,omitempty"`
 }
 
 var wafImpersonateRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
@@ -68,9 +72,10 @@ func wafHTTPInputSchema() map[string]any {
 			},
 			"cookies": map[string]any{
 				"type":                 "object",
-				"description":          "cookies to send (e.g. harvested cf_clearance/session); merged into a Cookie header",
+				"description":          "cookies to send (e.g. harvested cf_clearance/session); merged into a Cookie header and overrides saved cookies for this host",
 				"additionalProperties": map[string]any{"type": "string"},
 			},
+			"reset_cookies":    map[string]any{"type": "boolean", "description": "clear the saved cookie/clearance jar for this task+host before sending (default false)"},
 			"follow_redirects": map[string]any{"type": "boolean", "description": "follow redirects inside one exchange (default false, keeps the 3xx byte-visible)"},
 			"timeout_ms":       map[string]any{"type": "integer", "description": "timeout in milliseconds (default 15000)"},
 		},
@@ -192,7 +197,30 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 			}
 			payload := map[string]any{
 				"method": in.Method, "url": in.URL, "headers": hdrMap, "body": string(reqBody),
-				"impersonate": imp, "cookies": in.Cookies,
+				"impersonate": imp, "cookies": func() map[string]string {
+					// Merge the saved clearance jar for this task+host with explicit cookies;
+					// explicit values win. Reused automatically across workers/requests.
+					merged := map[string]string{}
+					info, _ := SandboxRunInfoFromContext(ctx)
+					host := ""
+					if u, uerr := url.Parse(in.URL); uerr == nil {
+						host = u.Hostname()
+					}
+					if host != "" {
+						if in.ResetCookies {
+							wafJar.Clear(info.TaskID, host, info.TaskDir)
+						} else {
+							for k, v := range wafJar.Load(info.TaskID, host, info.TaskDir) {
+								merged[k] = v
+							}
+						}
+						for k, v := range in.Cookies {
+							merged[k] = v
+						}
+					}
+					// expose the reused count without leaking values
+					return merged
+				}(),
 				"follow_redirects": in.FollowRedirects, "timeout_ms": timeoutMS,
 			}
 			pyJSON, _ := json.Marshal(payload)
@@ -213,6 +241,11 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 			}
 			if out.Impersonate == "" {
 				out.Impersonate = imp
+			}
+			if u, uerr := url.Parse(in.URL); uerr == nil && u.Hostname() != "" {
+				info, _ := SandboxRunInfoFromContext(ctx)
+				out.CookiesSaved = wafJar.Merge(info.TaskID, u.Hostname(), info.TaskDir, out.SetCookies)
+				out.CookiesReused = len(wafJar.Load(info.TaskID, u.Hostname(), info.TaskDir))
 			}
 			// Construct raw response heads for the traffic store (wire framing).
 			var respHead bytes.Buffer

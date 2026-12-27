@@ -23,6 +23,7 @@ const (
 	EnvEgressNet           = "ARTEX_EGRESS_NET"
 	EnvEgressUpstreams     = "ARTEX_EGRESS_UPSTREAMS"
 	EnvEgressRotateSeconds = "ARTEX_EGRESS_ROTATE_SECONDS"
+	EnvEgressStickySeconds = "ARTEX_EGRESS_STICKY_SECONDS"
 	EnvEgressUserAgent     = "ARTEX_EGRESS_USER_AGENT"
 
 	DefaultRunnerURL     = "http://artex-runner:8789"

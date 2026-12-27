@@ -59,6 +59,7 @@ func main() {
 		EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
 		EgressUpstreams:   envOr(sandbox.EnvEgressUpstreams, ""),
 		EgressRotateSecs:  envIntOr(sandbox.EnvEgressRotateSeconds, 120),
+		EgressStickySecs:  envIntOr(sandbox.EnvEgressStickySeconds, 600),
 		EgressUserAgent:   envOr(sandbox.EnvEgressUserAgent, ""),
 	})
 

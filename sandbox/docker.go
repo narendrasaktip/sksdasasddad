@@ -34,7 +34,8 @@ type DockerConfig struct {
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
 	EgressUpstreams   string // comma-separated upstream proxy pool (rotation); empty = direct
-	EgressRotateSecs  int    // sticky seconds per upstream, default 120
+	EgressRotateSecs  int    // legacy rotation seconds (kept for compatibility)
+	EgressStickySecs  int    // how long the egress IP stays sticky (default 600 for WAF clearance reuse)
 	EgressUserAgent   string // browser-shaped UA for plain HTTP; empty = tool default
 }
 
@@ -820,9 +821,14 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			if rotate <= 0 {
 				rotate = 120
 			}
+			sticky := b.cfg.EgressStickySecs
+			if sticky <= 0 {
+				sticky = 600
+			}
 			proxyEnv = append(proxyEnv,
 				"ARTEX_EGRESS_UPSTREAMS="+upstreams,
-				fmt.Sprintf("ARTEX_EGRESS_ROTATE_SECONDS=%d", rotate))
+				fmt.Sprintf("ARTEX_EGRESS_ROTATE_SECONDS=%d", rotate),
+				fmt.Sprintf("ARTEX_EGRESS_STICKY_SECONDS=%d", sticky))
 		}
 		proxySpec := map[string]any{
 			"Image": b.cfg.ProxyImage,
