@@ -335,6 +335,7 @@ func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Co
 		}
 	}
 	if len(members) < 2 {
+		slog.Warn("[llmpool] failover chain has no usable fallback", "profiles", len(profs))
 		return nil // nothing to fail over to
 	}
 	pool := llmpool.New(members, s.llmHealth)
@@ -463,7 +464,9 @@ func (s *Server) llmPoolStatus() map[string]any {
 			State: "ok", Fails: st.Fails, Trips: st.Trips,
 			LastError: st.LastError,
 		}
-		if st.Open() {
+		if p.Disabled {
+			m.State = "disabled"
+		} else if st.Open() {
 			m.State = "tripped"
 			m.CooldownSecs = int(st.OpenUntil.Sub(now).Seconds()) + 1
 		} else if st.Fails > 0 {

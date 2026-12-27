@@ -2314,9 +2314,12 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	// the active profile too: the global fallback and explicit task chains must
 	// repopulate the same provider-cache entry and therefore share one limiter.
 	s.invalidateProfileAgents()
-	// Hot-apply. Not just when the ACTIVE profile changed: with failover on, any
-	// profile's key/model/priority/pool_exclude edit reshapes the chain, so the
-	// engine's provider has to be rebuilt either way.
+	// Editing a profile's endpoint/key/model is a config change: its old
+	// circuit-breaker state no longer describes this configuration, so clear it
+	// and let the next call decide fresh.
+	if s.llmHealth != nil && id > 0 {
+		s.llmHealth.Reset(id)
+	}
 	s.reapplyActiveProfile()
 	writeJSON(w, 200, map[string]any{"id": id})
 }

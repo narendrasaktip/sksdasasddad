@@ -709,6 +709,36 @@ type sink struct {
 	paced   sync.Map // ClientConn.Id of a marked connection -> struct{}
 	streams sync.Map // *mproxy.Flow of a live WebSocket/SSE stream -> *streamState (stream.go)
 	bypass  sync.Map // flowKey of a replay flow bypassing rewrite rules -> struct{}
+
+	// rewriteErrLog throttles the repeated "rewritten request failed" warning
+	// per host+rule set: one line per rewriteErrLogEvery per key.
+	rewriteErrMu  sync.Mutex
+	rewriteErrLog map[string]time.Time
+}
+
+// rewriteErrLogEvery bounds the rewritten-request-failed warning frequency.
+const rewriteErrLogEvery = 5 * time.Minute
+
+// shouldLogRewriteError reports whether this host+rule failure should be logged
+// now (and records the time when it should).
+func (s *sink) shouldLogRewriteError(key string, now time.Time) bool {
+	s.rewriteErrMu.Lock()
+	defer s.rewriteErrMu.Unlock()
+	if s.rewriteErrLog == nil {
+		s.rewriteErrLog = map[string]time.Time{}
+	}
+	if last, ok := s.rewriteErrLog[key]; ok && now.Sub(last) < rewriteErrLogEvery {
+		return false
+	}
+	s.rewriteErrLog[key] = now
+	if len(s.rewriteErrLog) > 512 {
+		for k, at := range s.rewriteErrLog {
+			if now.Sub(at) >= rewriteErrLogEvery {
+				delete(s.rewriteErrLog, k)
+			}
+		}
+	}
+	return true
 }
 
 // maybePassthrough marks a host to be tunneled transparently on the next

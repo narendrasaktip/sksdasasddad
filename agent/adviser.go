@@ -18,6 +18,11 @@ var ErrToolCallLimit = errors.New("agent tool-call limit reached")
 const (
 	defaultGeneralToolCallLimit = 100
 	defaultLimitedToolCallLimit = 20
+	// Planner rounds dispatch intents/facts/findings in bulk; the generic
+	// 20-call cap was hit repeatedly on large graphs. A separate knob lets the
+	// planner finish a round while keeping the stricter cap for other limited
+	// agents.
+	defaultPlannerToolCallLimit = 40
 	adviserDefaultTimeout       = 20 * time.Second
 )
 
@@ -89,6 +94,11 @@ func generalAgentToolLimit() int {
 
 func limitedAgentToolLimit() int {
 	return envIntRange("ARTEX_MAX_LIMITED_AGENT_TOOL_CALLS", defaultLimitedToolCallLimit, 1, 10000)
+}
+
+// plannerAgentToolLimit is the per-round tool-call cap for the planner.
+func plannerAgentToolLimit() int {
+	return envIntRange("ARTEX_MAX_PLANNER_TOOL_CALLS", defaultPlannerToolCallLimit, 1, 10000)
 }
 
 type toolCallLimitKey struct{}

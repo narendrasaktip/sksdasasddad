@@ -2128,10 +2128,10 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				"prerequisites": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "accounts/roles/sessions/prior steps needed; say how to register a test account if one is required"},
 				"steps": map[string]any{"type": "array", "items": obj(map[string]any{
 					"request":    str("verbatim HTTP request message for this step (METHOD /path HTTP/1.1 + headers + blank line + body); do not write curl/shell"),
-					"response":   str("verbatim key part of the response (status line + body)"),
+					"response":   str("verbatim key part of the response (status line + body); strongly recommended — omit only when no response was captured"),
 					"expected":   str("what this step should prove/return"),
 					"provenance": str("optional: which tool/command produced this step"),
-				}, "request", "response")}},
+				}, "request")}},
 		},
 		"evidence_hint_id": idp("optional: the hint node ID in this task corresponding to this finding; automatically carries its structured traffic_refs; cannot reference an inherited hint or another finding's hint"),
 		"traffic_refs": map[string]any{"type": "array", "description": "optional; for HTTP/HTTPS findings, first search and verify entry by entry that the requests/responses actually support the finding's conclusion, then fill in real IDs in reproduction order. For TCP and other non-HTTP findings, or when nothing was captured or no exact record is found, omit or pass [] — it does not block reporting; explain why in evidence and provide other verifiable evidence. Don't guess IDs, infer association by domain/time, or re-probe just to pad the packet count. Roles: baseline = normal control / proof = vulnerability proof / verification = supplementary verification / supporting = auxiliary evidence.",
