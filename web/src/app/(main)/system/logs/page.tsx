@@ -210,6 +210,14 @@ export default function LogsPage() {
                 {lv === "all" ? t("All") : t(lv)}
               </Button>
             ))}
+            <Button
+              size="sm"
+              variant={q === "auth" ? "default" : "outline"}
+              className="h-8"
+              onClick={() => setQ(q === "auth" ? "" : "auth")}
+            >
+              {t("Sign in")}
+            </Button>
           </div>
           <Button
             size="sm"

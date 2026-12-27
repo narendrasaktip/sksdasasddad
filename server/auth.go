@@ -635,10 +635,34 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 // a parameter so tests can run it without PostgreSQL. Every attempt counts
 // against the caller's IP (s.loginLimit, keyed by clientIP) and a successful
 // one clears it. There is no per-account lockout and no password length check here.
+// authLogValue keeps one user-agent/value safe for a single log line.
+func authLogValue(raw string, max int) string {
+	raw = strings.TrimSpace(raw)
+	if max > 0 && len(raw) > max {
+		raw = raw[:max] + "…"
+	}
+	return raw
+}
+
+// logAuthAttempt records one sign-in attempt in the backend log sink (visible in
+// the Logs page under the [auth] tag). Passwords are never logged.
+func logAuthAttempt(level, outcome, ip, user, reason, ua string) {
+	user = authLogValue(user, 64)
+	ua = authLogValue(ua, 120)
+	switch outcome {
+	case "succeeded":
+		log.Printf("[auth] login succeeded ip=%s user=%q ua=%q", ip, user, ua)
+	default:
+		log.Printf("%s [auth] login %s ip=%s user=%q reason=%s ua=%q", level, outcome, ip, user, reason, ua)
+	}
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(string) (string, bool, error)) {
 	ip := clientIP(r, s.trustedProxies)
+	ua := r.UserAgent()
 	if wait := s.loginLimit.allow(ip); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
+		logAuthAttempt("WARN", "blocked", ip, "", fmt.Sprintf("rate_limited(retry_after=%ds)", secs), ua)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		writeErr(w, 429, fmt.Sprintf("Too many login attempts, try again in %d seconds", secs))
 		return
@@ -648,23 +672,28 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		Password string `json:"password"`
 	}
 	if err := decode(w, r, &req); err != nil {
+		logAuthAttempt("WARN", "failed", ip, "", "bad_request", ua)
 		writeErr(w, 400, "Invalid request format")
 		return
 	}
 	if req.Username != "ARTEX" {
+		logAuthAttempt("WARN", "failed", ip, req.Username, "invalid_username", ua)
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
 	hash, ok, err := getSetting(s.passwordHashKey())
 	if err != nil {
+		logAuthAttempt("ERROR", "failed", ip, req.Username, "storage_unavailable", ua)
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
 	if !ok || hash == "" {
+		logAuthAttempt("WARN", "failed", ip, req.Username, "not_initialized", ua)
 		writeErr(w, 403, "Password not initialized; set a password first")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		logAuthAttempt("WARN", "failed", ip, req.Username, "invalid_password", ua)
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
@@ -673,13 +702,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		s.loadPasswordVersion()
 	}
 	if s.pwdState.Load() == pwdUnreadable {
+		logAuthAttempt("ERROR", "failed", ip, req.Username, "password_state_unreadable", ua)
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
 	tok, err := signJWTVersion(s.jwtKey, s.pwdVersion.Load())
 	if err != nil {
+		logAuthAttempt("ERROR", "failed", ip, req.Username, "token_error", ua)
 		writeErr(w, 500, "token generation failed")
 		return
 	}
+	logAuthAttempt("INFO", "succeeded", ip, req.Username, "", ua)
 	writeJSON(w, 200, map[string]any{"token": tok})
 }
