@@ -18,6 +18,7 @@ export function RSILessonsCard() {
   const [data, setData] = React.useState<RSILessonsResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [savingMode, setSavingMode] = React.useState<string | null>(null);
 
   const reload = React.useCallback(async () => {
     try {
@@ -35,6 +36,7 @@ export function RSILessonsCard() {
 
   async function setMode(mode: "off" | "shadow" | "inject" | "auto") {
     setSaving(true);
+    setSavingMode(mode);
     try {
       await api.setRSILessonsMode(mode);
       toast.success(t("RSI lessons mode: {mode}", { mode }));
@@ -43,6 +45,7 @@ export function RSILessonsCard() {
       toast.error(t("RSI lessons mode failed: {error}", { error: (e as Error).message }));
     } finally {
       setSaving(false);
+      setSavingMode(null);
     }
   }
 
@@ -78,7 +81,7 @@ export function RSILessonsCard() {
               disabled={loading || saving}
               onClick={() => void setMode(m)}
             >
-              {saving && mode !== m ? <Loader2Icon className="animate-spin" data-icon="inline-start" /> : null}
+              {savingMode === m ? <Loader2Icon className="animate-spin" data-icon="inline-start" /> : null}
               {m === "off"
                 ? t("Off")
                 : m === "shadow"
