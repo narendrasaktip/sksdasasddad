@@ -24,6 +24,11 @@ python3 $OUTDIR/js_deep.py $OUTDIR/js $OUTDIR --base <BASE_URL>
 - **Chunk graph**: download every chunk referenced by the runtime manifest, not only `<script src>` in HTML; a finding often sits in a lazy chunk loaded only on the checkout/payment page.
 - **Deobfuscate**: string-array unpack + `\xNN`/`\uNNNN` unescape (`js_deep.py` does both); then re-grep plaintext endpoints/keys.
 - Record what resolved: bundle URLs, chunk paths, source-map URL/status, recovered file count as facts (cite the exact URL).
+- **Structured contract**: after `js_deep.py`, run the contract extractor so the surface/signing/secrets are machine-readable instead of raw greps:
+  ```bash
+  python3 /app/skills/javascript-analysis/scripts/js_contract.py $OUTDIR/js --base <BASE_URL> --out /workspace/js_contract.json
+  ```
+  It reports endpoints (normalized), signing/header/crypto hints, classified secret candidates (`candidate_secret` vs `public_by_design` — Firebase/Stripe publishable keys etc.), WebSocket/GraphQL/storage keys and dependency hints. JS literals are leads: verify live before reporting.
 
 ## Phase 2 — rebuild the contract from code
 
@@ -49,13 +54,15 @@ For every recovered client-computed value, answer: *does the server re-validate 
 
 ## Phase 4 — prove live
 
-- Trace runtime when static is not enough: copy `/app/skills/api-recon/scripts/preload.js` or `runtime_harvest.js` and hook requests/functions in the shared browser (`playwright-cli`), or intercept in DevTools; capture the real request the app sends as baseline.
+- Trace runtime when static is not enough: copy `/app/skills/api-recon/scripts/preload.js` or `runtime_harvest.js` and hook requests/functions in the shared browser (`playwright-cli`), or intercept in DevTools; capture the real request the app sends as baseline. For a console-style JS query/fetch in the logged-in page context use `node /app/skills/waf-bypass/scripts/browser_exec.js --url <url> --js "fetch('/api/x').then(r=>r.text())"` (headless Chromium, cookies merged into the WafHTTP jar) — automate this yourself; do not ask the operator to run console snippets.
+- **Quality gate / diminishing returns**: stop the static JS loop after two passes that add no new endpoint, signing hint or candidate secret. Prioritise hypotheses that can be proven live this intent; record unproven JS leads as inferred facts with the `js_contract.json` path and file:line.
 - Build the forged/tampered request in Python/curl from the recovered logic; run baseline then variant, diff status/body/state; never touch third-party orders/payments, keep mutations to your own objects.
 - Bind the actual exchanges (`traffic_search` → `traffic_get` → `report_finding` traffic_refs/reproduction) and cite the bundle URL + recovered file:line as the JS basis. If the bundle is the only evidence and no live effect was obtained → `record_fact` inferred, not a finding.
 
 ## Worker checklist
 
 - [ ] Bundles + lazy chunks + source maps recovered (or absence recorded) and cited
+- [ ] `js_contract.py` report written: endpoints/signing/secrets classified and reviewed
 - [ ] Recovered source read (not only minified greps) where a source map exists
 - [ ] API contract rebuilt: method/path/params/headers/signing canonical input
 - [ ] Client-computed values (price/status/role/id) traced to server acceptance or rejection
