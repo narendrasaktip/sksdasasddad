@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Autumn-27/artex/db"
 )
@@ -102,6 +103,13 @@ func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution
 	return taskLLMResolution{Source: "global", Reason: "no available LLM profile"}, nil
 }
 
+type taskLLMResolutionsResponse struct {
+	MainAgent taskLLMResolution            `json:"mainagent"`
+	Planner   taskLLMResolution            `json:"planner"`
+	Worker    taskLLMResolution            `json:"worker"`
+	ByIntent  map[string]taskLLMResolution `json:"by_intent,omitempty"`
+}
+
 func (s *Server) taskLLMResolutionHandler(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -121,7 +129,59 @@ func (s *Server) taskLLMResolutionHandler(w http.ResponseWriter, r *http.Request
 		}
 		roles[responseKey] = resolved
 	}
-	writeJSON(w, http.StatusOK, roles)
+	// Overlay the profile that ACTUALLY served the latest call, from the llm_usage
+	// ledger: a pool failover/round-robin switch changes profile_name per call, so
+	// the session header badge must follow the real profile instead of the
+	// static configured resolution.
+	byName := map[string]*db.LLMProfile{}
+	if s.m.pg != nil {
+		if ps, err := s.m.pg.ListProfiles(); err == nil {
+			for _, p := range ps {
+				if p != nil {
+					byName[p.Name] = p
+				}
+			}
+		}
+	}
+	usedResolution := func(profileName, model string) taskLLMResolution {
+		if p := byName[profileName]; p != nil {
+			res := s.resolutionFromProfile(p, "last_used")
+			if res.Available {
+				return res
+			}
+			// Breaker-open/no-key profile still produced the last call; show it.
+			res.Source = "last_used"
+			res.Available = true
+			res.Reason = ""
+			return res
+		}
+		return taskLLMResolution{Name: profileName, Model: model, Source: "last_used", Available: true}
+	}
+	if latest, err := s.m.pg.LatestTaskRoleProfiles(t.ID); err == nil {
+		for _, u := range latest {
+			if strings.TrimSpace(u.ProfileName) == "" {
+				continue
+			}
+			if _, ok := roles[u.WorkerRole]; ok {
+				roles[u.WorkerRole] = usedResolution(u.ProfileName, u.Model)
+			}
+		}
+	}
+	byIntent := map[string]taskLLMResolution{}
+	if intents, err := s.m.pg.LatestIntentLLMProfiles(t.ID, t.ExpID, 100); err == nil {
+		for _, u := range intents {
+			if strings.TrimSpace(u.ProfileName) == "" {
+				continue
+			}
+			byIntent[strconv.FormatInt(u.IntentID, 10)] = usedResolution(u.ProfileName, u.Model)
+		}
+	}
+	writeJSON(w, http.StatusOK, taskLLMResolutionsResponse{
+		MainAgent: roles["mainagent"],
+		Planner:   roles["planner"],
+		Worker:    roles["worker"],
+		ByIntent:  byIntent,
+	})
 }
 
 // taskRotationMember is one configured chain entry in the rotation audit.

@@ -501,6 +501,71 @@ type LLMIntentProfile struct {
 	Ts          time.Time `json:"ts"`
 }
 
+// LMUsedProfile is the most recent profile a task/role or intent slot called.
+type LLMUsedProfile struct {
+	IntentID    int64
+	WorkerRole  string
+	ProfileName string
+	Model       string
+	Ts          time.Time
+}
+
+// LatestTaskRoleProfiles returns the latest llm_usage row per worker role
+// (mainagent/planner/worker) for one task, so the UI can show the actual
+// profile that served the most recent call after pool failover/rotation.
+func (d *DB) LatestTaskRoleProfiles(taskID string) ([]LLMUsedProfile, error) {
+	rows, err := d.Query(`
+		SELECT DISTINCT ON (worker) worker, COALESCE(profile_name,''), COALESCE(model,''), ts
+		FROM llm_usage
+		WHERE task_id=$1 AND worker IN ('mainagent','planner','worker')
+		ORDER BY worker, ts DESC`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LLMUsedProfile
+	for rows.Next() {
+		var p LLMUsedProfile
+		if err := rows.Scan(&p.WorkerRole, &p.ProfileName, &p.Model, &p.Ts); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// LatestIntentLLMProfiles maps each intent's worker slot to the profile of its
+// most recent LLM call. Used by the session header badge so a failover/rotation
+// mid-run is visible on the selected worker session instead of a static config.
+func (d *DB) LatestIntentLLMProfiles(taskID string, explorationID int64, limit int) ([]LLMUsedProfile, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := d.Query(`
+		SELECT n.id, COALESCE(u.profile_name,''), COALESCE(u.model,''), COALESCE(u.ts, n.created_at)
+		FROM exploration_nodes n
+		LEFT JOIN LATERAL (
+			SELECT profile_name, model, ts FROM llm_usage c
+			WHERE c.task_id=$1 AND c.worker_slot=n.owner
+			ORDER BY c.ts DESC LIMIT 1
+		) u ON true
+		WHERE n.exploration_id=$2 AND n.kind='intent' AND n.owner LIKE 'work#%'
+		ORDER BY n.id DESC LIMIT $3`, taskID, explorationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LLMUsedProfile{}
+	for rows.Next() {
+		var p LLMUsedProfile
+		if err := rows.Scan(&p.IntentID, &p.ProfileName, &p.Model, &p.Ts); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // RunningIntentProfiles maps a task's running intents to the profile their
 // worker slot is currently using, so the panel can show the live slot→profile
 // mapping as round-robin rotates it. Intents without a worker slot are skipped.

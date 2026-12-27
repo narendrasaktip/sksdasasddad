@@ -755,7 +755,7 @@ export interface TaskLLMResolution {
   name: string;
   format: string;
   model: string;
-  source: "task_chain" | "agent_binding" | "global_profile" | "environment" | "global";
+  source: "task_chain" | "agent_binding" | "global_profile" | "environment" | "global" | "last_used";
   available: boolean;
   reason?: string;
 }
@@ -764,6 +764,8 @@ export interface TaskLLMResolutions {
   mainagent: TaskLLMResolution;
   planner: TaskLLMResolution;
   worker: TaskLLMResolution;
+  /** Per-intent actual profile used by the worker slot's latest LLM call (from llm_usage). */
+  by_intent?: Record<string, TaskLLMResolution>;
 }
 
 // Rotation audit: configured chain, per-slot pins, and measured per-profile

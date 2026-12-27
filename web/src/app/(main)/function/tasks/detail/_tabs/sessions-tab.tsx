@@ -1572,7 +1572,10 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
     if (!llmResolutions || session.inherited || session.role === "system") return undefined;
     if (session.role === "mainagent") return llmResolutions.mainagent;
     if (session.role === "planner") return llmResolutions.planner;
-    return llmResolutions.worker;
+    // Worker: prefer the profile of this intent's worker slot latest call so a
+    // failover/round-robin switch is reflected; fall back to the role resolution.
+    const byIntent = session.intent_id ? llmResolutions.by_intent?.[session.intent_id] : undefined;
+    return byIntent ?? llmResolutions.worker;
   };
   const activeResolution = resolutionForSession(active);
   const activeAssets =
