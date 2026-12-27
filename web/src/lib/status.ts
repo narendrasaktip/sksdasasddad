@@ -58,6 +58,20 @@ const task: Record<string, StatusMeta> = {
   timeout: { label: t("Timed out"), tone: "amber" },
 };
 
+const outcome: Record<string, StatusMeta> = {
+  created: { label: t("Created"), tone: "slate" },
+  queued: { label: t("Queued"), tone: "amber" },
+  in_progress: { label: t("In progress"), tone: "blue" },
+  paused: { label: t("Paused"), tone: "amber" },
+  findings_found: { label: t("Findings found"), tone: "green" },
+  no_findings: { label: t("No findings"), tone: "slate" },
+  goals_unmet: { label: t("Goals unmet"), tone: "amber" },
+  partial_findings: { label: t("Partial · goals unmet"), tone: "amber" },
+  failed: { label: t("Failed"), tone: "red" },
+  failed_with_findings: { label: t("Failed · findings found"), tone: "red" },
+  timed_out: { label: t("Timed out"), tone: "amber" },
+};
+
 const severity: Record<string, StatusMeta> = {
   critical: { label: t("Critical"), tone: "rose" },
   high: { label: t("High"), tone: "red" },
@@ -121,6 +135,7 @@ const planning: Record<string, StatusMeta> = {
 const maps = {
   intent,
   task,
+  outcome,
   severity,
   finding,
   engine,

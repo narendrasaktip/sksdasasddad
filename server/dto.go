@@ -30,26 +30,31 @@ func rawString(raw json.RawMessage) string {
 
 // ---- Task (frontend "Task") ---- created_at as RFC3339, plus a derived status.
 type TaskDTO struct {
-	ID                 string             `json:"id"`
-	ExplorationID      int64              `json:"exploration_id"`
-	Name               string             `json:"name"` // optional task name; empty = unnamed
-	CategoryID         *int64             `json:"category_id,omitempty"`
-	CategoryName       string             `json:"category_name,omitempty"`
-	Pinned             bool               `json:"pinned"`
-	PinnedAt           string             `json:"pinned_at,omitempty"`
-	Description        string             `json:"description"`
-	Goal               string             `json:"goal"`
-	Status             string             `json:"status"` // created | running | paused | done | failed
-	CreatedAt          string             `json:"created_at"`
-	CreatedUnix        int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
-	CompletedAt        string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
-	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
-	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
-	Paused             bool               `json:"paused"`
-	Queued             bool               `json:"queued"`
-	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
-	GoalsTotal         int                `json:"goals_total"`
-	GoalsMet           int                `json:"goals_met"`
+	ID            string        `json:"id"`
+	ExplorationID int64         `json:"exploration_id"`
+	Name          string        `json:"name"` // optional task name; empty = unnamed
+	CategoryID    *int64        `json:"category_id,omitempty"`
+	CategoryName  string        `json:"category_name,omitempty"`
+	Pinned        bool          `json:"pinned"`
+	PinnedAt      string        `json:"pinned_at,omitempty"`
+	Description   string        `json:"description"`
+	Goal          string        `json:"goal"`
+	Status        string        `json:"status"` // created | running | paused | done | failed
+	CreatedAt     string        `json:"created_at"`
+	CreatedUnix   int64         `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
+	CompletedAt   string        `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
+	CompletedUnix int64         `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
+	LastActivity  int64         `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
+	Paused        bool          `json:"paused"`
+	Queued        bool          `json:"queued"`
+	Tokens        TokenTotalDTO `json:"tokens"` // whole-task token consumption
+	GoalsTotal    int           `json:"goals_total"`
+	GoalsMet      int           `json:"goals_met"`
+	// Outcome is the task's result-oriented summary derived from lifecycle
+	// status, goal completion and registered findings (findings_found,
+	// no_findings, goals_unmet, partial_findings, failed, ...). Status stays
+	// the lifecycle state machine; outcome tells the operator how the run ended.
+	Outcome            string             `json:"outcome,omitempty"`
 	InFlight           int                `json:"in_flight"`                // number of running Workers (intents with state=running)
 	Findings           FindingSeverityDTO `json:"findings"`                 // findings registered for this task (findings table, bucketed by severity)
 	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
@@ -71,7 +76,59 @@ type TaskDTO struct {
 	Planning *PlanningDTO `json:"planning,omitempty"`
 }
 
-// PlanningDTO is a task's planner_progress row: state, why, the consecutive
+// deriveTaskOutcome turns lifecycle state + goal progress + registered findings
+// into an operator-readable outcome code. Status remains the lifecycle state;
+// the outcome answers "what did this run produce?" (findings_found,
+// no_findings, goals_unmet, partial_findings, failed, ...).
+func deriveTaskOutcome(status string, paused, queued bool, goalsTotal, goalsMet int, f FindingSeverityDTO) string {
+	findings := f.Critical + f.High + f.Medium + f.Low
+	goalsUnmet := goalsTotal > 0 && goalsMet < goalsTotal
+	if paused && !isTerminalStatus(status) {
+		return "paused"
+	}
+	switch status {
+	case "done":
+		if goalsUnmet {
+			if findings > 0 {
+				return "partial_findings"
+			}
+			return "goals_unmet"
+		}
+		if findings > 0 {
+			return "findings_found"
+		}
+		return "no_findings"
+	case "timeout":
+		if findings > 0 {
+			if goalsUnmet {
+				return "partial_findings"
+			}
+			return "findings_found"
+		}
+		if goalsUnmet {
+			return "goals_unmet"
+		}
+		return "timed_out"
+	case "failed":
+		if findings > 0 {
+			return "failed_with_findings"
+		}
+		return "failed"
+	case "queued":
+		return "queued"
+	case "created":
+		return "created"
+	case "running":
+		return "in_progress"
+	default:
+		if queued {
+			return "queued"
+		}
+		return ""
+	}
+}
+
+// PlanningDTO is task's planner_progress row: state, why, consecutive
 // failures on unchanged input, and when planning is next checked (null when
 // it waits for new input or a Resume).
 type PlanningDTO struct {

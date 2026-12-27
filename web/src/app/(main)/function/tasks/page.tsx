@@ -1290,7 +1290,12 @@ const TaskRow = React.memo(function TaskRow({
         {task.goal}
       </TableCell>
       <TableCell>
-        <StatusBadge domain="task" value={task.status} dot />
+        <div className="flex items-center gap-1.5">
+          <StatusBadge domain="task" value={task.status} dot />
+          {task.outcome && !["created", "queued", "in_progress", "paused"].includes(task.outcome) && (
+            <StatusBadge domain="outcome" value={task.outcome} dot />
+          )}
+        </div>
       </TableCell>
       <TableCell className="text-center text-muted-foreground text-xs tabular-nums">
         {typeof task.goals_total === "number" && task.goals_total > 0 ? (

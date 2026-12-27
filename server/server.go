@@ -1374,6 +1374,7 @@ func (s *Server) applyTaskMetrics(dto *TaskDTO, t *Task, metric db.TaskListMetri
 		Medium:   metric.Findings.Medium,
 		Low:      metric.Findings.Low,
 	}
+	dto.Outcome = deriveTaskOutcome(dto.Status, dto.Paused, dto.Queued, dto.GoalsTotal, dto.GoalsMet, dto.Findings)
 }
 
 func (s *Server) resolvedTaskStatus(t *Task) string {

@@ -28,6 +28,8 @@ export interface Task {
   stalled?: boolean;
   goals_total?: number;
   goals_met?: number;
+  /** Result-oriented summary derived by the backend: findings_found, no_findings, goals_unmet, partial_findings, failed_with_findings, ... */
+  outcome?: string;
   engine_mode?: EngineMode;
   tokens?: TokenTotal; // whole-task token consumption
   llm_profile_id?: number; // LLM profile used; absent = default profile

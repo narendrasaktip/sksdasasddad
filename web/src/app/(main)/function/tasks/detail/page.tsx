@@ -547,6 +547,9 @@ function TaskDetailInner() {
           <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
           <TaskWorkersControl task={task} onUpdated={load} />
           <StatusBadge domain="task" value={headerStatus} dot />
+          {task.outcome && !["created", "queued", "in_progress", "paused"].includes(task.outcome) && (
+            <StatusBadge domain="outcome" value={task.outcome} dot />
+          )}
           {planning && (
             <>
               <Tooltip>
