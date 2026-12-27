@@ -44,7 +44,7 @@ func detectWAFResponse(status int, headers []wire.Header, body string) WAFDetect
 		vendor = "sucuri"
 	case headerValue(headers, "x-akamai-transformed") != "" || strings.Contains(lower, "reference #18") || strings.Contains(lower, "akamai"):
 		vendor = "akamai"
-	case strings.Contains(lower, "incap_ses") || strings.Contains(lower, "visid_incap") || strings.Contains(lower, "imperva"):
+	case strings.Contains(lower, "incap_ses") || strings.Contains(lower, "visid_incap") || strings.Contains(lower, "imperva") || strings.Contains(lower, "incapsula"):
 		vendor = "imperva"
 	case headerValue(headers, "x-waf-event-info") != "" || strings.Contains(lower, "bjkre"+"atif waf") || strings.Contains(lower, "f5 big-ip") || strings.Contains(lower, "bigip"):
 		vendor = "f5-or-appliance-waf"

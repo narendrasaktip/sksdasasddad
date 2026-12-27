@@ -81,6 +81,20 @@ The created task's goal bakes the standing quality gates (executed PoC, measured
 impact with denominator, proof basis, zero-findings-is-valid), so the benchmark
 measures the product as it actually behaves.
 
+## Deterministic local regression bench
+
+`local_regression.sh` runs the no-Docker/no-LLM metric suite for changes that
+cannot wait on a live engagement: WAF classifier recall/false-positive rate,
+Strategist trigger/parse/cooldown accuracy, task outcome taxonomy, and JS
+contract extraction recall. Run it before/after a prompt/skill/tool change:
+
+```bash
+bash scripts/benchmark/local_regression.sh
+```
+
+Every line starts with `METRIC`; the suite fails the test when a metric drops
+below its bar, so regressions are visible in CI without paid models.
+
 ## Adding a corpus
 
 Add `ground_truth/<name>.json` with the same shape (see the juice-shop file for
