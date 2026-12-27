@@ -9,7 +9,7 @@ Companion to `cloudflare-clearance`, `auth-account-lifecycle` and `wf-bypass`. A
 
 ## Boundaries
 
-- Use the operator-assisted path first: the shared browser + `ask_operator` is the authorized way past a human check. Do not attempt to break or automate captcha solving.
+- Automate first: run the bypass probes below and try the headless browser (`harvest_clearance.js` / `browser_exec.js`); never ask the operator to run a browser-console snippet or command the worker can execute. The shared browser + `ask_operator` is only for a genuinely interactive CAPTCHA/Turnstile/OTP a human must solve; do not break or automate captcha solving itself.
 - Stay within scope and rate limits — repeated failed challenge attempts can lock the account or ban the egress IP.
 - Never solve a challenge for a third party or hand over a solved session to anyone outside the engagement.
 - Record which browser/egress earned the session; the token is usually bound to one of them.

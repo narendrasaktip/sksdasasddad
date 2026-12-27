@@ -786,6 +786,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.reseedWorkerPromptToolPaths()   // worker prompt: nuclei template dir + bbot relative -o (one-time)
 	s.reseedWorkerPromptToolFlags()   // worker prompt: -h before re-guessing + amass v5 / bbot flag corrections (one-time)
 	s.reseedWorkerPromptWebSearch()   // worker prompt: web_search usage rules (one-time)
+	s.reseedAutonomousBrowserPrompt() // worker/pentest: automate browser/console work instead of asking the operator (one-time)
 	s.seedReporterAgent()             // seeds the "report writer" agent + tool bindings + finding trigger (one-time)
 	s.seedTriageAgent()               // seeds the "finding triage" agent: real/duplicate/noise verdict + severity (one-time)
 	s.seedScopeHygieneAgent()         // seeds the "scope hygiene" agent: prunes out-of-scope assets on insert (one-time)
@@ -1285,6 +1286,19 @@ func (s *Server) reseedWorkerPromptToolFlags() {
 
 // reseedWorkerPromptWebSearch appends the web_search usage block to the worker
 // prompt on existing DBs (one-time). Fresh DBs get it from the default directly.
+// reseedAutonomousBrowserPrompt refreshes the worker and pentest default
+// prompts so existing DBs stop asking the operator to run browser-console
+// snippets/commands the sandbox can automate (headless Chromium, curl_cffi,
+// WafHTTP). One-time per agent via a settings flag.
+func (s *Server) reseedAutonomousBrowserPrompt() {
+	reseedPromptDefault(s.m.pg, "worker", "worker_prompt_autonomous_browser_v1",
+		"[prompts] failed to refresh worker prompt autonomous-browser guidance: %v",
+		"[prompts] worker prompt: appended new default version (autonomous browser/console handling, one-time)")
+	reseedPromptDefault(s.m.pg, "pentest", "pentest_prompt_autonomous_browser_v1",
+		"[prompts] failed to refresh pentest prompt autonomous-browser guidance: %v",
+		"[prompts] pentest prompt: appended new default version (autonomous browser/console handling, one-time)")
+}
+
 func (s *Server) reseedWorkerPromptWebSearch() {
 	const flag = "worker_prompt_web_search_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {

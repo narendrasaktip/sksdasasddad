@@ -18,21 +18,18 @@ python3 skills/waf-bypass/scripts/cfprobe.py check --url https://target/path
 - If the fingerprint is the problem (`challenge`/`block` before any payload), use `curl_cffi`/`http_client.py` and the shared browser — never plain `curl`/`requests`.
 - Check whether the block is per-URL (only `/login`), per-session, or per-IP.
 
-## Phase 2: obtain clearance in the shared browser
+## Phase 2: obtain clearance (automate first)
 
-- Open the target in the shared browser (playwright-cli / browser MCP) **through the task's egress proxy**, same task run.
-- Navigate to the challenge page; if a Turnstile/CAPTCHA or OTP wall appears, call `ask_operator` with the exact URL/system and wait for the operator to solve it in the live browser.
-- Do not try to automate captcha solving; the operator solves, the agent continues.
-- Once cleared, export cookies from the browser context:
-
-```javascript
-// in the browser context (playwright)
-const cookies = await context.cookies(['https://target']);
-require('fs').writeFileSync('/workspace/cookies.json', JSON.stringify(cookies, null, 1));
-```
-
-- `harvest_clearance.js` in `skills/waf-bypass/scripts/` can be used as the template.
-- Record which egress IP and UA earned the clearance; a clearance reused from a different IP/UA gets a fresh challenge.
+- Try headless Chromium first — it is already in the worker image and needs no human:
+  ```bash
+  node /app/skills/waf-bypass/scripts/harvest_clearance.js <url> /workspace/cookies.json
+  # page needing a console/JS query (e.g. in-page fetch with the cleared session):
+  node /app/skills/waf-bypass/scripts/browser_exec.js --url <url> --js "fetch('/api/x').then(r=>r.text())" --jar /workspace/waf_cookies.json
+  ```
+  `browser_exec.js` merges browser cookies into the WafHTTP jar so later `WafHTTP`/`curl_cffi` calls reuse the clearance automatically. Also usable: `playwright-cli` or the browser MCP through the task's egress proxy.
+- If the headless browser clears the JS challenge, continue without operator help. Never ask the operator to run a browser-console snippet or a fetch the worker can run itself.
+- Only if an interactive Turnstile/CAPTCHA or OTP wall remains after the headless attempt, call `ask_operator` with the exact URL/system and wait for the operator to solve it in the live shared browser (playwright-cli / browser MCP).
+- Once cleared, cookies live in the browser context / `/workspace/cookies.json` and the WafHTTP cookie jar (`waf_cookies.json`); reuse them from the same egress/UA.
 
 ## Phase 3: replay from the same egress/UA
 
@@ -54,7 +51,8 @@ python3 skills/stealth/scripts/http_client.py --url https://target/path \
 ## Worker checklist
 
 - [ ] `cfprobe.py check` run first to classify pass/challenge/block
-- [ ] Shared browser used for clearance; operator solved any captcha/OTP via ask_operator
+- [ ] Headless Chromium (`harvest_clearance.js` / `browser_exec.js`) tried before asking the operator
+- [ ] Shared browser used for clearance; operator asked only for an interactive captcha/OTP the headless browser could not pass
 - [ ] Cookie jar exported from the browser and reused from the same egress/UA
 - [ ] Application response reached and recorded (not a challenge page)
 - [ ] Clearance lifetime respected; re-harvest instead of hammering
