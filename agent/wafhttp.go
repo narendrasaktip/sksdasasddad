@@ -56,6 +56,8 @@ type wafHTTPOutput struct {
 	WAFVendor     string        `json:"waf_vendor,omitempty"`
 	WAFKind       string        `json:"waf_kind,omitempty"`
 	WAFHint       string        `json:"waf_hint,omitempty"`
+	WAFBlocked    bool          `json:"waf_blocked,omitempty"`
+	WAFBlockCount int           `json:"waf_block_count,omitempty"`
 	Error         string        `json:"error,omitempty"`
 }
 
@@ -253,6 +255,9 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 			}
 			if det := detectWAFResponse(out.Status, out.Headers, out.Body); det.Detected {
 				out.WAFDetected, out.WAFVendor, out.WAFKind, out.WAFHint = true, det.Vendor, det.Kind, det.Hint
+				count, blocked := noteWAFBlock(ctx, t, in.URL, det)
+				out.WAFBlockCount = count
+				out.WAFBlocked = blocked
 			}
 			// Construct raw response heads for the traffic store (wire framing).
 			var respHead bytes.Buffer

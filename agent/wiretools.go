@@ -325,6 +325,13 @@ func (t *ToolSet) rawHTTPTool() actool.CoreTool {
 				out["exchange_id"] = id
 			}
 			addWAFDetectionFields(out, res.StatusCode, res.Headers, string(res.Body))
+			if det := detectWAFResponse(res.StatusCode, res.Headers, string(res.Body)); det.Detected {
+				count, blocked := noteWAFBlock(ctx, t, req.URL, det)
+				out["waf_block_count"] = count
+				if blocked {
+					out["waf_blocked"] = true
+				}
+			}
 			if rerr != nil {
 				out["recording_error"] = rerr.Error()
 			}

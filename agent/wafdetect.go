@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/Autumn-27/artex/wire"
 )
@@ -98,4 +101,46 @@ func addWAFDetectionFields(out map[string]any, status int, headers []wire.Header
 	out["waf_vendor"] = det.Vendor
 	out["waf_kind"] = det.Kind
 	out["waf_hint"] = det.Hint
+}
+
+// WAF block governor: count repeated blocks per task+host and write ONE hint
+// (so the planner sees the WAF constraint instead of dispatching more payloads
+// at the edge), and mark the host as WAF-blocked in the tool result.
+var (
+	wafBlockMu    sync.Mutex
+	wafBlockCount = map[string]int{}
+	wafBlockNoted = map[string]bool{}
+)
+
+const wafBlockHintThreshold = 2
+
+func noteWAFBlock(ctx context.Context, t *ToolSet, rawURL string, det WAFDetection) (count int, blocked bool) {
+	if !det.Detected {
+		return 0, false
+	}
+	host := ""
+	if u, err := url.Parse(rawURL); err == nil {
+		host = strings.ToLower(u.Hostname())
+	}
+	key := wireTaskID(ctx) + "|" + host
+	wafBlockMu.Lock()
+	wafBlockCount[key]++
+	count = wafBlockCount[key]
+	blocked = count >= wafBlockHintThreshold
+	noted := wafBlockNoted[key]
+	if blocked && !noted {
+		wafBlockNoted[key] = true
+	}
+	wafBlockMu.Unlock()
+	if blocked && !noted && t != nil && t.ts != nil {
+		text := fmt.Sprintf("WAF/CDN block persists on %s (%s, kind=%s, %d blocked responses within this task). Stop sending the same payload through RawHTTP/WebFetch/curl: use WafHTTP (curl_cffi browser TLS/HTTP2, saved cookie jar) or headless Chromium (harvest_clearance.js / browser_exec.js), replay clearance from the same sticky egress, or try origin discovery before the waf-bypass mutation ladder.", host, det.Vendor, det.Kind, count)
+		if _, err := t.addOneHint(hintItem{Text: text}); err == nil {
+			if t.notifyHint != nil {
+				t.notifyHint(t.worker, []string{text})
+			} else if t.notify != nil {
+				t.notify()
+			}
+		}
+	}
+	return count, blocked
 }
