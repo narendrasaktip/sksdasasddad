@@ -7,6 +7,11 @@ description: "Invoke skill when a Cloudflare (or similar JS/Turnstile/bot) chall
 
 Companion to `waf-bypass` and `stealth`. Clearance is bound to the egress IP and User-Agent that earned it: harvest and reuse it from the **same** egress, not from a different worker/connection. A `200` on a challenge page is not a pass — check the body/status semantics in `cfprobe.py`.
 
+## Phase 0: egress health gate
+
+- Before classifying the target or starting clearance, confirm the tunnel itself works. A `CONNECT tunnel failed, response 502/407/503/504` or `upstream proxy` error from WafHTTP/curl means the sandbox egress proxy failed and the request **never reached the target**.
+- On that error: stop immediately; do not retry clearance, do not launch the browser, do not change payloads or blame Cloudflare/the target. Call `ask_operator` once with the exact proxy error so the operator can fix the global proxy/egress, then wait for the reply.
+
 ## Phase 1: classify the block
 
 ```bash

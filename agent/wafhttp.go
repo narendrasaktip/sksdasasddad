@@ -58,7 +58,23 @@ type wafHTTPOutput struct {
 	WAFHint       string        `json:"waf_hint,omitempty"`
 	WAFBlocked    bool          `json:"waf_blocked,omitempty"`
 	WAFBlockCount int           `json:"waf_block_count,omitempty"`
+	EgressFailed  bool          `json:"egress_unavailable,omitempty"`
 	Error         string        `json:"error,omitempty"`
+}
+
+// isEgressInfrastructureError recognizes failures of the sandbox egress proxy
+// tunnel itself (upstream proxy auth/outage, CONNECT 502/407). The request never
+// reached the target, so retrying payloads, WAF hints, or Cloudflare clearance
+// cannot fix it.
+func isEgressInfrastructureError(msg string) bool {
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "upstream proxy") || strings.Contains(lower, "proxy authentication failed") ||
+		strings.Contains(lower, "proxy connect refused") || strings.Contains(lower, "proxy pool") {
+		return true
+	}
+	return strings.Contains(lower, "connect tunnel failed") &&
+		(strings.Contains(lower, "response 502") || strings.Contains(lower, "response 407") ||
+			strings.Contains(lower, "response 503") || strings.Contains(lower, "response 504"))
 }
 
 var wafImpersonateRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
@@ -248,16 +264,23 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 			if out.Impersonate == "" {
 				out.Impersonate = imp
 			}
+			if isEgressInfrastructureError(out.Error) {
+				out.EgressFailed = true
+				out.Error = "sandbox egress unavailable (request never reached the target): " + out.Error +
+					" — do not retry, do not attempt WAF/Cloudflare clearance or browser; call ask_operator once with this error so the operator can fix the global proxy/egress"
+			}
 			if u, uerr := url.Parse(in.URL); uerr == nil && u.Hostname() != "" {
 				info, _ := SandboxRunInfoFromContext(ctx)
 				out.CookiesSaved = wafJar.Merge(info.TaskID, u.Hostname(), info.TaskDir, out.SetCookies)
 				out.CookiesReused = len(wafJar.Load(info.TaskID, u.Hostname(), info.TaskDir))
 			}
-			if det := detectWAFResponse(out.Status, out.Headers, out.Body); det.Detected {
-				out.WAFDetected, out.WAFVendor, out.WAFKind, out.WAFHint = true, det.Vendor, det.Kind, det.Hint
-				count, blocked := noteWAFBlock(ctx, t, in.URL, det)
-				out.WAFBlockCount = count
-				out.WAFBlocked = blocked
+			if out.Status > 0 {
+				if det := detectWAFResponse(out.Status, out.Headers, out.Body); det.Detected {
+					out.WAFDetected, out.WAFVendor, out.WAFKind, out.WAFHint = true, det.Vendor, det.Kind, det.Hint
+					count, blocked := noteWAFBlock(ctx, t, in.URL, det)
+					out.WAFBlockCount = count
+					out.WAFBlocked = blocked
+				}
 			}
 			// Construct raw response heads for the traffic store (wire framing).
 			var respHead bytes.Buffer

@@ -17,6 +17,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -27,9 +28,24 @@ import (
 // FailCooldown is how long a failed upstream is skipped.
 const FailCooldown = 60 * time.Second
 
+// maxUpstreamAttempts bounds one Dial so a large dead or misconfigured pool
+// cannot burn the caller's whole timeout; remaining entries rotate in on the
+// next request.
+const maxUpstreamAttempts = 6
+
+// poolDownCooldown is how long the whole pool fails fast after exhausting an
+// attempt pass, so repeated requests do not redo the same dead handshakes.
+const poolDownCooldown = 15 * time.Second
+
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
 // ErrUpstreamQuota marks an upstream proxy refusing CONNECT because its
 // bandwidth/request quota is exhausted (HTTP 429 / Proxy-Status quota).
 var ErrUpstreamQuota = errors.New("upstream proxy quota exceeded")
+
+// ErrUpstreamAuth marks an upstream proxy refusing CONNECT with 407; every
+// entry sharing the vendor credentials fails the same way.
+var ErrUpstreamAuth = errors.New("upstream proxy authentication failed")
 
 type quotaError struct {
 	status     string
@@ -55,6 +71,8 @@ type Pool struct {
 	stickyTil  time.Time
 	failUntil  map[string]time.Time
 	quotaUntil time.Time
+	downUntil  time.Time
+	downErr    error
 	dialer     *net.Dialer
 }
 
@@ -274,10 +292,39 @@ func (p *Pool) Rotate() {
 	log.Printf("[outbound] rotate upstream %s -> %s after a blocked response (%d in pool)", p.urlKey(from), p.urlKey(p.urls[p.next]), len(p.urls))
 }
 
-// Dial opens one TCP connection to addr through the pool, trying every upstream
-// once. A failed upstream is cooled down and the next one is tried.
+// isDirectTarget reports whether addr is a local/private destination that no
+// Internet upstream proxy can reach. Such targets bypass the pool and are
+// dialed directly from the egress proxy, while public targets keep rotating
+// through the configured upstreams.
+func isDirectTarget(addr string) bool {
+	host := addr
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(strings.TrimSpace(host), "[]"), "."))
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") ||
+		strings.HasSuffix(host, ".lan") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() ||
+		(ip.Is4() && cgnatPrefix.Contains(ip))
+}
+
+// Dial opens one TCP connection to addr through the pool. Local/private targets
+// go direct; public targets try at most maxUpstreamAttempts upstreams, cooling
+// a failed one down and tripping a short pool breaker when the pass exhausts.
 func (p *Pool) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	if p == nil || len(p.urls) == 0 {
+	if p == nil || len(p.urls) == 0 || isDirectTarget(addr) {
 		return p.dialer.DialContext(ctx, network, addr)
 	}
 	p.mu.Lock()
@@ -286,24 +333,53 @@ func (p *Pool) Dial(ctx context.Context, network, addr string) (net.Conn, error)
 		p.mu.Unlock()
 		return nil, &quotaError{status: "pool quota cooldown", retryAfter: retry}
 	}
+	if until := p.downUntil; time.Now().Before(until) {
+		err := p.downErr
+		p.mu.Unlock()
+		if err == nil {
+			err = errors.New("upstream proxy pool cooling down")
+		}
+		return nil, err
+	}
 	p.mu.Unlock()
 
 	var lastErr error
-	quotaHits := 0
-	for i := 0; i < len(p.urls); i++ {
+	quotaHits, authHits, attempts := 0, 0, 0
+	limit := len(p.urls)
+	if limit > maxUpstreamAttempts {
+		limit = maxUpstreamAttempts
+	}
+	for attempts < limit {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		u := p.Next()
+		attempts++
 		conn, err := p.dialOne(ctx, u, addr)
 		if err == nil {
 			p.mu.Lock()
 			p.quotaUntil = time.Time{} // a successful upstream clears the pool breaker
+			p.downUntil = time.Time{}
+			p.downErr = nil
 			p.mu.Unlock()
 			return conn, nil
 		}
 		lastErr = err
 		p.markFailed(u)
+		if errors.Is(err, ErrUpstreamAuth) {
+			authHits++
+			// Vendor pools share one credential set; a handful of 407s means the
+			// whole pool is stale. Fail fast with an actionable error instead of
+			// handshaking every entry on every request.
+			if authHits >= 3 {
+				fatal := fmt.Errorf("upstream proxy authentication failed (407); update the global proxy credentials: %w", err)
+				p.mu.Lock()
+				p.downUntil = time.Now().Add(FailCooldown)
+				p.downErr = fatal
+				p.mu.Unlock()
+				return nil, fatal
+			}
+		}
 		var qe *quotaError
 		if errors.As(err, &qe) {
 			quotaHits++
@@ -326,7 +402,12 @@ func (p *Pool) Dial(ctx context.Context, network, addr string) (net.Conn, error)
 			}
 		}
 	}
-	return nil, fmt.Errorf("all upstream proxies failed: %w", lastErr)
+	fatal := fmt.Errorf("all upstream proxies failed after %d attempts: %w", attempts, lastErr)
+	p.mu.Lock()
+	p.downUntil = time.Now().Add(poolDownCooldown)
+	p.downErr = fatal
+	p.mu.Unlock()
+	return nil, fatal
 }
 
 // DialOne opens one connection to addr through exactly this upstream, for
@@ -416,6 +497,9 @@ func httpConnect(conn net.Conn, u *url.URL, addr string) error {
 	}
 	if !strings.Contains(resp, " 200 ") {
 		status := strings.TrimSpace(resp)
+		if strings.Contains(status, " 407 ") {
+			return fmt.Errorf("%w: %s", ErrUpstreamAuth, status)
+		}
 		quota := strings.Contains(status, " 429 ")
 		var retryAfter time.Duration
 		for {

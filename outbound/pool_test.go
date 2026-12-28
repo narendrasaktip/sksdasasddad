@@ -276,3 +276,104 @@ func TestRotateAdvancesAndRestartsSticky(t *testing.T) {
 		t.Fatal("Rotate did not switch upstream")
 	}
 }
+
+// Local/private targets bypass the upstream pool: an Internet proxy cannot
+// reach them, and the egress proxy dials the pinned private IP directly.
+func TestDialLocalTargetBypassesUpstreams(t *testing.T) {
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	go func() {
+		c, err := target.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.WriteString(c, "LOCAL")
+	}()
+	bad := connectProxy(t, false)
+	defer bad.Close()
+	p, err := New("http://"+bad.Addr().String(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := p.Dial(context.Background(), "tcp", target.Addr().String())
+	if err != nil {
+		t.Fatalf("local dial via pool: %v", err)
+	}
+	defer conn.Close()
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatalf("read local: %v", err)
+	}
+	if string(buf) != "LOCAL" {
+		t.Fatalf("body=%q", buf)
+	}
+}
+
+func TestIsDirectTarget(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:80", "10.1.2.3:443", "192.168.1.5:8080", "172.16.0.9:80", "100.64.0.1:80", "[::1]:443", "localhost:3000", "app.internal:443", "printer.local:80", "[fd00::1]:443"} {
+		if !isDirectTarget(addr) {
+			t.Errorf("%s should route direct", addr)
+		}
+	}
+	for _, addr := range []string{"8.8.8.8:443", "104.16.0.1:443", "example.com:443", "[2606:4700::1]:443"} {
+		if isDirectTarget(addr) {
+			t.Errorf("%s should use the upstream pool", addr)
+		}
+	}
+}
+
+// Every entry sharing the same stale credentials answers 407; after three
+// refusals the pool fails fast with ErrUpstreamAuth and stops dialing on the
+// next request instead of cycling the whole list.
+func TestDialFailsFastOnSharedAuth407(t *testing.T) {
+	var connections atomic.Int64
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				for {
+					line, err := br.ReadString('\n')
+					if err != nil || line == "\r\n" || line == "\n" {
+						break
+					}
+				}
+				_, _ = io.WriteString(c, "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+			}(c)
+		}
+	}()
+	raw := strings.TrimSuffix(strings.Repeat("http://u:p@"+ln.Addr().String()+",", 10), ",")
+	p, err := New(raw, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Dial(context.Background(), "tcp", "example.com:443")
+	if !errors.Is(err, ErrUpstreamAuth) {
+		t.Fatalf("first Dial error = %v, want ErrUpstreamAuth", err)
+	}
+	firstAttempts := connections.Load()
+	if firstAttempts < 1 || firstAttempts > 3 {
+		t.Fatalf("auth breaker did not fail fast: %d attempts", firstAttempts)
+	}
+	_, err = p.Dial(context.Background(), "tcp", "example.com:443")
+	if !errors.Is(err, ErrUpstreamAuth) {
+		t.Fatalf("second Dial error = %v, want ErrUpstreamAuth cooldown", err)
+	}
+	if got := connections.Load(); got != firstAttempts {
+		t.Fatalf("cooldown still dialed upstream: %d -> %d", firstAttempts, got)
+	}
+}

@@ -380,6 +380,13 @@ Operator handoff on environmental blocks:
 - Browser, console, and network-fingerprint work is yours to automate. A sandboxed or filtered network path, TLS/proxy interception, WAF 403/challenge, or a page/API that needs JS evaluation, signing, or an in-page fetch is NOT a reason to ask the operator. Try the local autonomous tools first: WafHTTP / curl_cffi ('skills/waf-bypass/scripts/http_client.py', 'cfprobe.py'), headless Chromium ('node /app/skills/waf-bypass/scripts/harvest_clearance.js <url> cookies.json', 'node /app/skills/waf-bypass/scripts/browser_exec.js --url <url> --js '<expression>''), playwright-cli, or the browser MCP. Never ask the operator to run a browser-console snippet, JS query, or command the sandbox can run itself.
 - Stop after a bounded set of autonomous attempts (do not retry the same failing command with different flags). Only when a genuinely human/external-only need remains — interactive CAPTCHA/Turnstile/OTP that the headless browser cannot pass, missing credentials, an out-of-band approval, or a missing binary/key this runtime cannot install — call ask_operator with the exact single command the operator should run in their own terminal: one line, copy-pastable, followed by what to paste back. One command per request; never batch. Wait for the reply instead of burning turns.`
 
+// workerEgressFailureBlock is code-owned so DB-edited worker prompts cannot drop
+// the infrastructure-vs-target distinction. A failing CONNECT tunnel is never a
+// WAF verdict and must not spend the worker's budget on clearance retries.
+func workerEgressFailureBlock() string {
+	return "\n\n**Egress infrastructure vs target/WAF**: a proxy error (`CONNECT tunnel failed, response 502/407/503/504`, `upstream proxy`, `proxy authentication failed`, `proxy pool`) means the sandbox egress path failed and the request never reached the target. Do not retry payloads, do not attempt Cloudflare/Turnstile clearance or browser calls, and do not blame the target or WAF. Call ask_operator once with the exact proxy error so the operator can fix the global proxy/egress, then pause that direction."
+}
+
 // workerTrafficBlock is section [B]: the traffic-tool note, code-injected only when
 // traffic capture (recording) is on — i.e. the traffic_* tools actually exist.
 // Gated on recording, NOT on the egress proxy: a global proxy with capture off
@@ -507,7 +514,7 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerDebriefBlock()
+	staticPart = body + untrustedContentTail(body) + workerEgressFailureBlock() + workerTrafficBlock(caCert != "") + workerDebriefBlock()
 	dynamicHead = workerArtifactSpec(runDir) + noiseProfileBlock()
 	return staticPart, dynamicHead
 }

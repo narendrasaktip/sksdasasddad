@@ -119,6 +119,10 @@ func (p *EgressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 // outage/quota refusal (502/503), so agents do not mistake a vendor proxy quota
 // failure for a target-side 403 or keep retrying inside the same turn.
 func upstreamStatus(w http.ResponseWriter, err error) {
+	if errors.Is(err, outbound.ErrUpstreamAuth) {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
 	if errors.Is(err, outbound.ErrUpstreamQuota) {
 		w.Header().Set("Retry-After", "120")
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)

@@ -1038,9 +1038,7 @@ export default function TasksPage() {
                       onSort={sortTasksBy}
                     />
                     <TableHead className="text-right">{t("Token")}</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      {t("Actions")}
-                    </TableHead>
+                    <TableHead className="text-right">{t("Actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1368,7 +1366,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="text-right">
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"
@@ -1764,7 +1762,7 @@ function TaskPortableActions({ task }: { task: Task }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium" htmlFor={`fork-goal-${task.id}`}>
+            <label className="font-medium text-sm" htmlFor={`fork-goal-${task.id}`}>
               {t("New goal")}
             </label>
             <Input
@@ -1774,14 +1772,14 @@ function TaskPortableActions({ task }: { task: Task }) {
               placeholder={t("What should the forked task achieve?")}
               disabled={forking}
             />
-            <label className="text-sm font-medium" htmlFor={`fork-name-${task.id}`}>
+            <label className="font-medium text-sm" htmlFor={`fork-name-${task.id}`}>
               {t("Task name (optional)")}
             </label>
             <Input
               id={`fork-name-${task.id}`}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={task.name || task.id}
+              placeholder={task.name?.trim() ? task.name : task.id}
               disabled={forking}
             />
           </div>
