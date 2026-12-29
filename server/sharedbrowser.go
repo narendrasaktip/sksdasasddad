@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -844,6 +845,48 @@ func (b *sharedBrowser) refreshScreencast() {
 	})
 }
 
+func (b *sharedBrowser) ExportCookies(ctx context.Context, host string) (map[string]string, error) {
+	b.mu.Lock()
+	conn := b.conn
+	b.mu.Unlock()
+	if conn == nil {
+		return nil, errors.New("the shared browser is not running")
+	}
+	raw, err := conn.Call(ctx, "", "Storage.getCookies", nil)
+	if err != nil {
+		raw, err = conn.Call(ctx, "", "Network.getAllCookies", nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var result struct {
+		Cookies []struct {
+			Name   string `json:"name"`
+			Value  string `json:"value"`
+			Domain string `json:"domain"`
+		} `json:"cookies"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, c := range result.Cookies {
+		if c.Name != "" && cookieDomainMatches(host, c.Domain) {
+			out[c.Name] = c.Value
+		}
+	}
+	return out, nil
+}
+
+func cookieDomainMatches(host, domain string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(domain), "."), "."))
+	if h == "" || d == "" {
+		return false
+	}
+	return h == d || strings.HasSuffix(h, "."+d)
+}
+
 // Status is the snapshot the live view renders.
 func (b *sharedBrowser) Status() SharedBrowserStatus {
 	b.mu.Lock()
@@ -1143,9 +1186,25 @@ func (b *sharedBrowser) AgentGate(ctx context.Context, holder, label, tool strin
 		return "" // the operator was asked after the check appeared
 	}
 	return fmt.Sprintf("A human check (%s) is on the page %s. Do not try to solve, click through or bypass it. "+
-		"Call ask_operator now with a short question such as \"Please solve the %s in the shared browser (Function → Browser), then reply 'done'\" "+
-		"and attach a browser screenshot. The operator completes it in the same browser you are driving; after their reply, take a new snapshot and continue. "+
-		"Reading tools (snapshot, screenshot, console, network) still work.", kind, url, kind)
+		"Call ask_operator now with a short question such as \"Please solve the %s in the shared browser (Function → Browser), then Export cookies to task (task %s, host %s) and reply 'done'\" "+
+		"and attach a browser screenshot. The operator completes it in the same browser you are driving; the exported clearance cookies land in your WafHTTP jar automatically. After their reply, take a new snapshot and continue. "+
+		"Reading tools (snapshot, screenshot, console, network) still work.", kind, url, kind, b.profileTaskHint(), hostFromURL(url))
+}
+
+func (b *sharedBrowser) profileTaskHint() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if strings.HasPrefix(b.profileScope, "task-") {
+		return strings.TrimPrefix(b.profileScope, "task-")
+	}
+	return "the task id"
+}
+
+func hostFromURL(raw string) string {
+	if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return "target host"
 }
 
 // AgentDone releases the lease of a finished agent run.

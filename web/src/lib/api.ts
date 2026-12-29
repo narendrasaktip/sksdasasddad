@@ -439,6 +439,11 @@ export const api = {
   browserControl: (action: SharedBrowserAction, target?: string) =>
     post<SharedBrowserStatus>("/browser/control", { action, target: target ?? "" }),
   browserInput: (events: SharedBrowserInput[]) => post<void>("/browser/input", { events }),
+  browserExportCookies: (taskId: string, host: string) =>
+    post<{ ok: boolean; task_id: string; host: string; exported: number; cookie_names: string[] }>(
+      "/browser/cookies/export",
+      { task_id: taskId, host },
+    ),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
     post<{ items: BatchControlItem[] }>("/tasks/control/batch", { task_ids: taskIds, action }),
   taskArchives: (input?: { page?: number; size?: number; q?: string; state?: string }) => {

@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BotIcon,
+  DownloadIcon,
   GlobeIcon,
   HandIcon,
   Loader2Icon,
@@ -72,6 +73,10 @@ export default function SharedBrowserPage() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [connected, setConnected] = React.useState(false);
+  const [cookieTaskId, setCookieTaskId] = React.useState("");
+  const [cookieHost, setCookieHost] = React.useState("");
+  const [cookieBusy, setCookieBusy] = React.useState(false);
+  const [cookieMsg, setCookieMsg] = React.useState("");
 
   const viewRef = React.useRef<HTMLDivElement>(null);
   const imgRef = React.useRef<HTMLImageElement>(null);
@@ -88,6 +93,16 @@ export default function SharedBrowserPage() {
   React.useEffect(() => {
     if (!editingAddress) setAddress(viewedTab?.url ?? "");
   }, [viewedTab?.url, editingAddress]);
+
+  // Default the cookie-export host from the viewed tab unless the operator typed one.
+  React.useEffect(() => {
+    if (cookieHost.trim() || !viewedTab?.url) return;
+    try {
+      setCookieHost(new URL(viewedTab.url).hostname);
+    } catch {
+      /* non-URL tab */
+    }
+  }, [viewedTab?.url, cookieHost]);
 
   // Live view: status and frame events.
   React.useEffect(() => {
@@ -142,6 +157,23 @@ export default function SharedBrowserPage() {
     (action: SharedBrowserAction, target?: string) => run(() => api.browserControl(action, target)),
     [run],
   );
+
+  const exportCookies = React.useCallback(async () => {
+    const taskId = cookieTaskId.trim();
+    const host = cookieHost.trim();
+    if (!taskId || !host) return;
+    setCookieBusy(true);
+    setError("");
+    setCookieMsg("");
+    try {
+      const r = await api.browserExportCookies(taskId, host);
+      setCookieMsg(t("Exported {count} cookies for {host}", { count: r.exported, host: r.host }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCookieBusy(false);
+    }
+  }, [cookieTaskId, cookieHost]);
 
   // Input is batched: one request per ~30ms instead of one per event.
   const flush = React.useCallback(() => {
@@ -411,6 +443,36 @@ export default function SharedBrowserPage() {
       )}
 
       {error && <div className="text-sm text-red-600 dark:text-red-400">{error}</div>}
+
+      {status.enabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            className="h-8 w-32 font-mono text-xs"
+            value={cookieTaskId}
+            onChange={(e) => setCookieTaskId(e.target.value)}
+            placeholder={t("Task ID")}
+            disabled={cookieBusy}
+          />
+          <Input
+            className="h-8 w-56 font-mono text-xs"
+            value={cookieHost}
+            onChange={(e) => setCookieHost(e.target.value)}
+            placeholder={t("Target host")}
+            disabled={cookieBusy}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8"
+            disabled={cookieBusy || !cookieTaskId.trim() || !cookieHost.trim() || !status.running}
+            onClick={() => void exportCookies()}
+          >
+            {cookieBusy ? <Loader2Icon className="size-3.5 animate-spin" /> : <DownloadIcon className="size-3.5" />}
+            {t("Export cookies to task")}
+          </Button>
+          {cookieMsg && <span className="text-muted-foreground text-xs">{cookieMsg}</span>}
+        </div>
+      )}
 
       {status.enabled && (
         <div

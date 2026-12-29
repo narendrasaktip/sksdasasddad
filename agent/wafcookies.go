@@ -73,19 +73,7 @@ func (s *wafCookieStore) Merge(taskID, host, taskDir string, setCookies []string
 	changed := 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fileData := s.loadFile(taskDir)
-	if fileData == nil {
-		fileData = map[string]map[string]string{}
-	}
-	cur := fileData[key]
-	if cur == nil {
-		cur = map[string]string{}
-	}
-	for k, v := range s.mem[key] {
-		if _, exists := cur[k]; !exists {
-			cur[k] = v
-		}
-	}
+	cur := s.mergeBaseLocked(key, taskDir)
 	for _, line := range setCookies {
 		name, value, remove, ok := parseSetCookieLine(line)
 		if !ok {
@@ -104,8 +92,69 @@ func (s *wafCookieStore) Merge(taskID, host, taskDir string, setCookies []string
 			changed++
 		}
 	}
-	if fileData[key] == nil {
-		fileData[key] = map[string]string{}
+	s.saveLocked(key, taskDir, cur)
+	return changed
+}
+
+// MergeWafCookieMap stores an already-parsed cookie name/value map (for
+// example cookies exported from the operator's shared browser) into the same
+// per-task jar WafHTTP reads automatically.
+func MergeWafCookieMap(taskID, host, taskDir string, cookies map[string]string) int {
+	if len(cookies) == 0 {
+		return 0
+	}
+	return wafJar.MergeMap(taskID, host, taskDir, cookies)
+}
+
+func (s *wafCookieStore) MergeMap(taskID, host, taskDir string, cookies map[string]string) int {
+	key := wafJarKey(taskID, host)
+	changed := 0
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.mergeBaseLocked(key, taskDir)
+	for name, value := range cookies {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if value == "" {
+			if _, existed := cur[name]; existed {
+				delete(cur, name)
+				delete(s.mem[key], name)
+				changed++
+			}
+			continue
+		}
+		if cur[name] != value {
+			cur[name] = value
+			changed++
+		}
+	}
+	s.saveLocked(key, taskDir, cur)
+	return changed
+}
+
+func (s *wafCookieStore) mergeBaseLocked(key, taskDir string) map[string]string {
+	fileData := s.loadFile(taskDir)
+	if fileData == nil {
+		fileData = map[string]map[string]string{}
+	}
+	cur := fileData[key]
+	if cur == nil {
+		cur = map[string]string{}
+	}
+	for k, v := range s.mem[key] {
+		if _, exists := cur[k]; !exists {
+			cur[k] = v
+		}
+	}
+	return cur
+}
+
+func (s *wafCookieStore) saveLocked(key, taskDir string, cur map[string]string) {
+	fileData := s.loadFile(taskDir)
+	if fileData == nil {
+		fileData = map[string]map[string]string{}
 	}
 	fileData[key] = cur
 	s.mem[key] = copyStringMap(cur)
@@ -114,7 +163,6 @@ func (s *wafCookieStore) Merge(taskID, host, taskDir string, setCookies []string
 			_ = os.WriteFile(path, raw, 0o600)
 		}
 	}
-	return changed
 }
 
 func (s *wafCookieStore) Clear(taskID, host, taskDir string) {

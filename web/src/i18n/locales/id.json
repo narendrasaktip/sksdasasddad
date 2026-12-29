@@ -3174,5 +3174,7 @@
   "No dedicated search proxy — using global proxy": "Tidak ada proxy pencarian khusus — memakai global proxy",
   "Direct connection — no search proxy": "Koneksi langsung — tanpa proxy pencarian",
   "No proxy · direct": "Tanpa proxy · langsung",
-  "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Setujui otomatis semua permintaan intercept dan target dalam scope; aturan deny/block tetap berlaku."
+  "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Setujui otomatis semua permintaan intercept dan target dalam scope; aturan deny/block tetap berlaku.",
+  "Export cookies to task": "Export cookies to task",
+  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}"
 }

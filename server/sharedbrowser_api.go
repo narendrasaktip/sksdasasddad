@@ -4,12 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Autumn-27/artex/db"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/Autumn-27/artex/agent"
+	"github.com/Autumn-27/artex/db"
 )
 
 // Shared browser API (Function → Browser in the web UI).
@@ -28,6 +34,7 @@ func (s *Server) registerSharedBrowserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/browser/start", s.browserStart)
 	mux.HandleFunc("POST /api/browser/control", s.browserControl)
 	mux.HandleFunc("POST /api/browser/input", s.browserInput)
+	mux.HandleFunc("POST /api/browser/cookies/export", s.browserCookiesExport)
 }
 
 func (s *Server) browserStatus(w http.ResponseWriter, _ *http.Request) {
@@ -115,6 +122,70 @@ func (s *Server) browserControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, s.browserPtr().Status())
+}
+
+func (s *Server) browserCookiesExport(w http.ResponseWriter, r *http.Request) {
+	if s.browserPtr() == nil {
+		writeErr(w, 409, "the shared browser is turned off (opt-in via -shared-browser or ARTEX_SHARED_BROWSER=true)")
+		return
+	}
+	if s.m == nil {
+		writeErr(w, 500, "task data directory unavailable")
+		return
+	}
+	var req struct {
+		TaskID string `json:"task_id"`
+		Host   string `json:"host"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	taskID := strings.TrimSpace(req.TaskID)
+	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(taskID) {
+		writeErr(w, 400, "task_id is required and must be a task id")
+		return
+	}
+	host := normalizeCookieHost(req.Host)
+	if host == "" || strings.ContainsAny(host, "/\\ ") {
+		writeErr(w, 400, "host is required (e.g. target.example)")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	cookies, err := s.browserPtr().ExportCookies(ctx, host)
+	if err != nil {
+		writeErr(w, 409, "export cookies from the shared browser: "+err.Error())
+		return
+	}
+	if len(cookies) == 0 {
+		writeErr(w, 404, fmt.Sprintf("no cookies found in the shared browser for %s", host))
+		return
+	}
+	taskDir := filepath.Join(s.m.dir, "tasks", taskID)
+	count := agent.MergeWafCookieMap(taskID, host, taskDir, cookies)
+	names := make([]string, 0, len(cookies))
+	for name := range cookies {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	writeJSON(w, 200, map[string]any{
+		"ok": true, "task_id": taskID, "host": host,
+		"exported": count, "cookie_names": names,
+	})
+}
+
+func normalizeCookieHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.Contains(raw, "://") {
+		if u, err := url.Parse(raw); err == nil {
+			raw = u.Hostname()
+		}
+	}
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		raw = h
+	}
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
 }
 
 func (s *Server) browserInput(w http.ResponseWriter, r *http.Request) {

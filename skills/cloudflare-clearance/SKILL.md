@@ -38,6 +38,8 @@ python3 skills/waf-bypass/scripts/cfprobe.py check --url https://target/path
 
 ## Phase 3: replay from the same egress/UA
 
+- If an interactive Turnstile/human check remains, the operator can solve it in **Function → Browser** (shared browser), then click **Export cookies to task** with the task ID and host. The exported cookies (cf_clearance, __cf_bm, session) are merged into the worker's WafHTTP cookie jar automatically.
+
 ```bash
 python3 skills/waf-bypass/scripts/cfprobe.py replay --url https://target/path --cookies /workspace/cookies.json
 python3 skills/stealth/scripts/http_client.py --url https://target/path \

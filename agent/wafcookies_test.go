@@ -55,3 +55,24 @@ func TestWafCookieJarPersistsPerTaskHost(t *testing.T) {
 		t.Fatalf("clear left cookies: %v", got)
 	}
 }
+
+func TestMergeWafCookieMapFromExport(t *testing.T) {
+	dir := t.TempDir()
+	taskID := "task-77"
+	if n := MergeWafCookieMap(taskID, "target.example", dir, map[string]string{
+		"cf_clearance": "clear-tok",
+		"__cf_bm":      "bm-tok",
+	}); n != 2 {
+		t.Fatalf("merged=%d, want 2", n)
+	}
+	if got := wafJar.Load(taskID, "target.example", dir); got["cf_clearance"] != "clear-tok" || got["__cf_bm"] != "bm-tok" {
+		t.Fatalf("load mismatch: %v", got)
+	}
+	if n := MergeWafCookieMap(taskID, "target.example", dir, map[string]string{
+		"cf_clearance": "clear-tok",
+		"__cf_bm":      "bm-tok",
+	}); n != 0 {
+		t.Fatalf("identical re-export changed=%d, want 0", n)
+	}
+	wafJar.Clear(taskID, "target.example", dir)
+}
