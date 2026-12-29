@@ -208,12 +208,11 @@ func (p *EgressPolicy) ipInScopeCIDR(addr netip.Addr) bool {
 	return false
 }
 
+// isDefaultDeniedAddr reports non-public address ranges that are denied unless
+// explicitly listed in ARTEX_SCOPE_CIDRS. Public IPv6 is allowed for in-scope
+// domains: some CDNs (Cloudflare challenge assets) publish AAAA-only hosts.
 func isDefaultDeniedAddr(addr netip.Addr) bool {
 	addr = addr.Unmap()
-	// Deny all IPv6 unless explicitly in ARTEX_SCOPE_CIDRS (CONTRACT.md §5).
-	if addr.Is6() {
-		return true
-	}
 	for _, pfx := range defaultDeniedPrefixes {
 		if pfx.Contains(addr) {
 			return true
@@ -238,7 +237,7 @@ func (p *EgressPolicy) resolve(ctx context.Context, host string) ([]netip.Addr, 
 }
 
 // ResolveAndCheck validates host against the allowlist, resolves DNS once if host is
-// a domain name, checks every resolved IP against default-deny/private/metadata/IPv6
+// a domain name, checks every resolved IP against default-deny/private/metadata
 // rules, and returns the pinned IP address to dial directly (zero rebinding window).
 func (p *EgressPolicy) ResolveAndCheck(ctx context.Context, host string) (netip.Addr, error) {
 	addrs, err := p.resolveAllowed(ctx, host)
@@ -279,11 +278,11 @@ func (p *EgressPolicy) resolveAllowed(ctx context.Context, host string) ([]netip
 	if err != nil || len(addrs) == 0 {
 		return nil, fmt.Errorf("egress denied: dns lookup failed for %q: %v", h, err)
 	}
-	// In-scope addresses first, then other public ones. Private/metadata/IPv6
-	// addresses stay out of the dial list: a host that resolves to IMDS alone is
-	// still denied (rebinding), and a CDN host that also has public addresses is
-	// dialed on those. The list is ordered, not truncated — DialPinned walks it,
-	// so one blackholed CDN address no longer fails the whole request.
+	// In-scope addresses first, then other public ones. Private/metadata/non-public
+	// IPv6 addresses stay out of the dial list: a host that resolves to IMDS alone
+	// is still denied (rebinding), and a CDN host that also has public addresses is
+	// dialed on those. The list is ordered, not truncated — DialPinned walks it, so
+	// one blackholed CDN address no longer fails the whole request.
 	var inScope, public []netip.Addr
 	for _, addr := range addrs {
 		addr = addr.Unmap()

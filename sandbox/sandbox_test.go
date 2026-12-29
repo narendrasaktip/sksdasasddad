@@ -186,7 +186,7 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	tu, _ := url.Parse(targetSrv.URL)
 	_, portStr, _ := net.SplitHostPort(tu.Host)
 
-	// Policy 1: domain allowlist only (no private CIDRs) — verifies metadata/RFC1918/IPv6/rebind denial.
+	// Policy 1: domain allowlist only (no private CIDRs) — verifies metadata/RFC1918/rebind denial; public IPv6 for an in-scope domain stays allowed.
 	polStrict, err := NewEgressPolicy("task-7", []string{"allowed.example"}, nil, logger)
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +197,8 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 			return []netip.Addr{netip.MustParseAddr("169.254.169.254")}, nil
 		case "ipv6.allowed.example":
 			return []netip.Addr{netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946")}, nil
+		case "ipv6.private.allowed.example":
+			return []netip.Addr{netip.MustParseAddr("fd00::1")}, nil
 		case "ok.allowed.example":
 			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
 		default:
@@ -214,8 +216,8 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 		"172.16.0.1",
 		"192.168.1.1",
 		"evil.example",
-		"rebind.allowed.example", // DNS rebinding to IMDS denied!
-		"ipv6.allowed.example",   // IPv6 denied unless in ARTEX_SCOPE_CIDRS!
+		"rebind.allowed.example",       // DNS rebinding to IMDS denied!
+		"ipv6.private.allowed.example", // ULA IPv6 denied!
 	}
 	for _, h := range deniedHosts {
 		if _, err := polStrict.ResolveAndCheck(context.Background(), h); err == nil {
@@ -224,6 +226,9 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	}
 	if ip, err := polStrict.ResolveAndCheck(context.Background(), "ok.allowed.example"); err != nil || ip.String() != "93.184.216.34" {
 		t.Fatalf("ok.allowed.example = %v %v, want 93.184.216.34", ip, err)
+	}
+	if ip, err := polStrict.ResolveAndCheck(context.Background(), "ipv6.allowed.example"); err != nil || ip.String() != "2606:2800:220:1:248:1893:25c8:1946" {
+		t.Fatalf("ipv6.allowed.example = %v %v, want public IPv6 allowed", ip, err)
 	}
 
 	// Policy 2: explicit CIDR 127.0.0.1/32 for live HTTP proxy & SOCKS5 proxy tests.
