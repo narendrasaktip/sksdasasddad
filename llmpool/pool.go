@@ -248,7 +248,15 @@ func (p *Pool) order(req llm.CompletionRequest) []*Member {
 		open = append(open, m)
 	}
 	if len(open) == 0 {
-		return p.members[:1] // last resort: probe the head rather than stall
+		// All members are cooling down or too small. Probe the head as a last
+		// resort, but never a materially misconfigured (Permanent) profile: those
+		// only produce repeated 404/credential failures.
+		for _, m := range p.members {
+			if !p.health.IsPermanent(m.ID) {
+				return []*Member{m}
+			}
+		}
+		return nil
 	}
 	n := p.rr.Add(1) - 1
 	if p.roundRobin.Load() {

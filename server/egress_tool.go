@@ -32,10 +32,28 @@ func (s *Server) egressTool() actool.CoreTool {
 			}
 			profile := egress.CurrentProfile()
 			hosts := egress.Current().Snapshot()
+			healthy, total := 0, 0
+			if s.m != nil && s.m.proxyHealth != nil {
+				s.m.proxyHealth.mu.RLock()
+				entries := s.m.proxyHealth.entries
+				total = len(entries)
+				for _, e := range entries {
+					if e.OK {
+						healthy++
+					}
+				}
+				s.m.proxyHealth.mu.RUnlock()
+			}
+			note := "403/429/503 → back off (Retry-After) and lower the rate; do not rotate headers blindly. A clear 403+WAF page is a rule block, not a rate limit."
+			if proxy != "" && total > 0 && healthy == 0 {
+				note = "Egress proxy pool has 0 healthy upstreams — this is infrastructure, not the target. Stop retrying target payloads and call ask_operator to fix/replace the global proxy."
+			}
 			out, _ := json.Marshal(map[string]any{
-				"egress_proxy_set": proxy != "",
-				"egress_proxy":     maskedSecret(proxy),
-				"noise_profile":    profile.Name,
+				"egress_proxy_set":     proxy != "",
+				"egress_proxy":         maskedSecret(proxy),
+				"egress_proxy_healthy": healthy,
+				"egress_proxy_total":   total,
+				"noise_profile":        profile.Name,
 				"rate_limits": map[string]any{
 					"rps_per_host": profile.RPS, "burst": profile.Burst,
 					"max_per_host": profile.MaxPerHost, "max_global": profile.MaxGlobal,
@@ -43,7 +61,7 @@ func (s *Server) egressTool() actool.CoreTool {
 				},
 				"traffic_capture": capture,
 				"host_counters":   hosts,
-				"note":            "403/429/503 → back off (Retry-After) and lower the rate; do not rotate headers blindly. A clear 403+WAF page is a rule block, not a rate limit.",
+				"note":            note,
 			})
 			return actool.Text(string(out)), nil
 		},

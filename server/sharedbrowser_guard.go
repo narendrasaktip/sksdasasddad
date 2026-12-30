@@ -17,8 +17,8 @@ import (
 // while the shared browser is on, so the model knows the operator can see and
 // take over the page, and what to do at a CAPTCHA.
 const sharedBrowserToolNote = "\nThis browser is shared with the human operator, who watches it live and can take over. " +
-	"At a CAPTCHA, a \"verify you are human\" page, an email/SMS code or a 2FA prompt: do not try to solve or bypass it; " +
-	"call ask_operator (attach a screenshot) and the operator completes it in this same browser, then continue after their reply."
+	"At a CAPTCHA, a \"verify you are human\" page, an email/SMS code or a 2FA prompt: do not loop or try to bypass it; " +
+	"call ask_operator once (attach a screenshot) and the operator completes it in this same browser and can Export cookies to task, then continue after their reply."
 
 // isSharedBrowserMCP reports whether an MCP row is the browser MCP the shared
 // browser takes over: the seeded "browser" server running Playwright MCP.

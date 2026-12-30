@@ -2,9 +2,13 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -129,9 +133,14 @@ func banKey(taskID int64, host string) string {
 // noteHostBlock records one blocked response for each host in hosts. Returns
 // the hosts that are now in the blocked state.
 func noteHostBlock(taskID int64, hosts []string, class string) []string {
+	return noteHostBlockFor(taskID, hosts, class, "")
+}
+
+func noteHostBlockFor(taskID int64, hosts []string, class, taskDir string) []string {
 	if taskID <= 0 || len(hosts) == 0 {
 		return nil
 	}
+	loadBanLedger(taskID, taskDir)
 	now := time.Now()
 	var blocked []string
 	banLedgerMu.Lock()
@@ -157,7 +166,72 @@ func noteHostBlock(taskID int64, hosts []string, class string) []string {
 				"blocked_until", e.deadline.UTC().Format(time.RFC3339))
 		}
 	}
+	saveBanLedgerLocked(taskID, taskDir)
 	return blocked
+}
+
+type banFileEntry struct {
+	Hits     int       `json:"hits"`
+	First    time.Time `json:"first"`
+	Last     time.Time `json:"last"`
+	Class    string    `json:"class"`
+	Blocked  time.Time `json:"blocked"`
+	Deadline time.Time `json:"deadline"`
+}
+
+func banLedgerPath(taskDir string) string {
+	if strings.TrimSpace(taskDir) == "" {
+		return ""
+	}
+	return filepath.Join(taskDir, "ban_ledger.json")
+}
+
+// loadBanLedger restores this task's host-block state from disk so a server /
+// worker restart does not immediately re-probe a quarantined host.
+func loadBanLedger(taskID int64, taskDir string) {
+	path := banLedgerPath(taskDir)
+	if path == "" || taskID <= 0 {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var data map[string]banFileEntry
+	if json.Unmarshal(raw, &data) != nil {
+		return
+	}
+	prefix := strconv.FormatInt(taskID, 10) + "|"
+	banLedgerMu.Lock()
+	defer banLedgerMu.Unlock()
+	for k, f := range data {
+		if !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		if cur := banLedger[k]; cur == nil || f.Deadline.After(cur.deadline) || cur.deadline.IsZero() {
+			banLedger[k] = &banEntry{hits: f.Hits, first: f.First, last: f.Last, class: f.Class, blocked: f.Blocked, deadline: f.Deadline}
+		}
+	}
+}
+
+func saveBanLedgerLocked(taskID int64, taskDir string) {
+	path := banLedgerPath(taskDir)
+	if path == "" || taskID <= 0 {
+		return
+	}
+	prefix := strconv.FormatInt(taskID, 10) + "|"
+	out := map[string]banFileEntry{}
+	for k, e := range banLedger {
+		if strings.HasPrefix(k, prefix) && e != nil {
+			out[k] = banFileEntry{Hits: e.hits, First: e.first, Last: e.last, Class: e.class, Blocked: e.blocked, Deadline: e.deadline}
+		}
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(taskDir, 0o775)
+	_ = os.WriteFile(path, raw, 0o600)
 }
 
 // bannedHostState returns the classification and remaining block time when the
@@ -199,7 +273,11 @@ func observeToolResultForBan(ctx context.Context, input, output string) {
 	if len(hosts) == 0 {
 		return
 	}
-	noteHostBlock(ri.TaskID, hosts, class)
+	taskDir := ""
+	if info, ok := SandboxRunInfoFromContext(ctx); ok {
+		taskDir = info.TaskDir
+	}
+	noteHostBlockFor(ri.TaskID, hosts, class, taskDir)
 }
 
 // checkBannedHostIntent refuses a new intent that names a host currently
@@ -207,6 +285,9 @@ func observeToolResultForBan(ctx context.Context, input, output string) {
 func (t *ToolSet) checkBannedHostIntent(it intentItem) error {
 	if t == nil || t.taskID <= 0 {
 		return nil
+	}
+	if strings.TrimSpace(t.workBase) != "" {
+		loadBanLedger(t.taskID, filepath.Join(t.workBase, "tasks", strconv.FormatInt(t.taskID, 10)))
 	}
 	for _, h := range hostsInText(it.Summary) {
 		class, rem, ok := bannedHostState(t.taskID, h)

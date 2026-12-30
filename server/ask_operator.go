@@ -87,7 +87,7 @@ func (s *Server) toolAskOperator() actool.CoreTool {
 				// a run that was driving the shared browser points the operator at it.
 				holder, _ := browserRunHolder(ri, "worker")
 				if s.browser.UsedRecentlyBy(holder) {
-					text += " — the page is open in the shared browser: Function → Browser, Take over, then Hand back when done"
+					text += " — the page is open in the shared browser: Function → Browser, Take over, complete the challenge, then Export cookies to task (task ID + host) and press Hand back"
 				}
 				s.browser.NoteAsk(holder)
 			}
@@ -153,13 +153,13 @@ func (s *Server) autoContinueAfterAskOperator(taskID string, intentID int64, tim
 	if err != nil || node == nil || node.Kind != "intent" || node.State != "paused" {
 		return
 	}
-	reason := fmt.Sprintf("The operator did not reply to ask_operator within %s. Do not wait any longer: record the missing input/blocker as an inferred fact (if useful, call report_planning_wait), continue any independent in-scope work you can do, or call finish_work and stop with a concise summary.", timeout.Round(time.Second))
-	reqID := fmt.Sprintf("auto-operator-timeout-%d-%d", intentID, time.Now().Unix())
-	if err := s.engine.runDetachedIntent(s.ctx, t, intentID, reqID, reason, reason); err != nil {
-		log.Printf("[ask_operator] task %s intent #%d auto-continue failed: %v", taskID, intentID, err)
+	if err := s.m.ApplyTaskPause(t.ID); err != nil {
+		log.Printf("[ask_operator] task %s intent #%d operator timeout pause failed: %v", taskID, intentID, err)
 		return
 	}
-	log.Printf("[ask_operator] task %s intent #%d operator handoff timed out after %s; auto-continued with blocker guidance", taskID, intentID, timeout)
+	s.engine.Pause(t.ID, agent.Causef("operator_handoff_timeout", "Operator handoff timed out; task paused for operator input",
+		"The operator did not reply to ask_operator within %s. The task was paused instead of looping into more planning/wait rounds; answer the question or resume after fixing the blocker.", timeout.Round(time.Second)))
+	log.Printf("[ask_operator] task %s intent #%d operator handoff timed out after %s; task paused for operator", taskID, intentID, timeout)
 }
 
 // commandTargets reads the network targets of a free text with the gate's
