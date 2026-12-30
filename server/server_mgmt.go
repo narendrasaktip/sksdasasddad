@@ -2326,6 +2326,28 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		s.llmHealth.Reset(id)
 	}
 	s.reapplyActiveProfile()
+	// Validate a freshly saved/updated profile asynchronously so a typo like a
+	// missing model/credential is classified as a permanent breaker immediately
+	// instead of only surfacing on the next task run (and blocking saves would
+	// stall the UI on slow upstreams).
+	if s.llmHealth != nil && id > 0 {
+		go func(pid int64) {
+			prov, _, ok := s.providerForProfile(pid)
+			if !ok {
+				return
+			}
+			pctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			perr := probeLLMProfile(pctx, prov)
+			if perr != nil {
+				s.llmHealth.RecordCall(pctx, pid, false, false, perr)
+				log.Printf("[llmpool] profile %d validation failed: %v", pid, perr)
+				return
+			}
+			s.llmHealth.Pass(pid)
+			log.Printf("[llmpool] profile %d validation passed", pid)
+		}(id)
+	}
 	writeJSON(w, 200, map[string]any{"id": id})
 }
 

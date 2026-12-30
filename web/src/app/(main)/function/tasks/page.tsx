@@ -1293,6 +1293,16 @@ const TaskRow = React.memo(function TaskRow({
           {task.outcome && !["created", "queued", "in_progress", "paused"].includes(task.outcome) && (
             <StatusBadge domain="outcome" value={task.outcome} dot />
           )}
+          {task.planning?.state === "waiting" && (
+            <Badge variant="outline" title={task.planning.reason}>
+              Waiting
+            </Badge>
+          )}
+          {task.planning?.state === "stalled" && (
+            <Badge variant="outline" title={task.planning.reason}>
+              Stalled
+            </Badge>
+          )}
         </div>
       </TableCell>
       <TableCell className="text-center text-muted-foreground text-xs tabular-nums">
