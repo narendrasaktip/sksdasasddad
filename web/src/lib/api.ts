@@ -74,6 +74,7 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  PatternCard,
   PromptVar,
   PromptVersion,
   SessionTokenUsage,
@@ -93,6 +94,7 @@ import type {
   TamperHookInput,
   TamperHooksListResp,
   TamperHookVersion,
+  TargetRelation,
   Task,
   TaskArchive,
   TaskArchivePage,
@@ -105,11 +107,9 @@ import type {
   TaskGoal,
   TaskLLMResolutions,
   TaskNode,
+  TaskProfile,
   TaskRotationState,
   TaskScopeRow,
-  PatternCard,
-  TargetRelation,
-  TaskProfile,
   TaskTemplate,
   TokenTotal,
   TokenUsage,
@@ -150,6 +150,8 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+
+export type TransferProgress = { loaded: number; total: number; percent: number | null };
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   if (MOCK) return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
@@ -381,8 +383,10 @@ export const api = {
     }),
   taskRelations: (id: string) =>
     get<{ relations: TargetRelation[] }>(`/tasks/${id}/relations`).then((r) => arr(r.relations)),
-  addTaskRelation: (id: string, input: { related_domain?: string; related_task_id?: number; relation: string; evidence?: string }) =>
-    post<TargetRelation>(`/tasks/${id}/relations`, input),
+  addTaskRelation: (
+    id: string,
+    input: { related_domain?: string; related_task_id?: number; relation: string; evidence?: string },
+  ) => post<TargetRelation>(`/tasks/${id}/relations`, input),
   deleteTaskRelation: (id: string, rid: number) => del<{ deleted: number }>(`/tasks/${id}/relations/${rid}`),
   taskProfile: (id: string) =>
     get<{ profile: TaskProfile; patterns: PatternCard[] }>(`/tasks/${id}/profile`).then((r) => ({
@@ -458,54 +462,101 @@ export const api = {
     }));
   },
   taskArchive: (id: number) => get<TaskArchive>(`/task-archives/${id}`),
-  	archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
-  	forkTask: (id: string, input: { goal: string; name?: string; description?: string }) =>
-  		post<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }>(`/tasks/${id}/fork`, input),
-  	exportTask: async (id: string): Promise<Blob> => {
-  		const token = getToken();
-  		const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/export`, {
-  			headers: token ? { Authorization: `Bearer ${token}` } : {},
-  		});
-  		if (!r.ok) {
-  			let message = `GET /tasks/${id}/export: ${r.status}`;
-  			try {
-  				const payload = (await r.json()) as { error?: unknown };
-  				if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
-  			} catch {
-  				// keep status fallback
-  			}
-  			throw new ApiError(message, r.status);
-  		}
-  		return r.blob();
-  	},
-  	importTask: async (
-  		file: File,
-  		options?: { mode?: "resume" | "fork"; goal?: string; name?: string; description?: string },
-  	): Promise<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }> => {
-  		const token = getToken();
-  		const form = new FormData();
-  		if (options?.mode) form.append("mode", options.mode);
-  		if (options?.goal) form.append("goal", options.goal);
-  		if (options?.name) form.append("name", options.name);
-  		if (options?.description) form.append("description", options.description);
-  		form.append("file", file);
-  		const r = await fetch("/api/tasks/import", {
-  			method: "POST",
-  			body: form,
-  			headers: token ? { Authorization: `Bearer ${token}` } : {},
-  		});
-  		if (!r.ok) {
-  			let message = `POST /tasks/import: ${r.status}`;
-  			try {
-  				const payload = (await r.json()) as { error?: unknown };
-  				if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
-  			} catch {
-  				// keep status fallback
-  			}
-  			throw new ApiError(message, r.status);
-  		}
-  		return r.json();
-  	},
+  archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
+  forkTask: (id: string, input: { goal: string; name?: string; description?: string }) =>
+    post<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }>(`/tasks/${id}/fork`, input),
+  exportTask: async (id: string, onProgress?: (progress: TransferProgress) => void): Promise<Blob> => {
+    const token = getToken();
+    const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/export`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) {
+      let message = `GET /tasks/${id}/export: ${r.status}`;
+      try {
+        const payload = (await r.json()) as { error?: unknown };
+        if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
+      } catch {
+        // keep status fallback
+      }
+      throw new ApiError(message, r.status);
+    }
+    const total = Number(r.headers.get("content-length")) || 0;
+    const report = (loaded: number) =>
+      onProgress?.({
+        loaded,
+        total,
+        percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null,
+      });
+    if (!r.body) {
+      report(total);
+      return r.blob();
+    }
+    const reader = r.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    report(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      chunks.push(value);
+      loaded += value.byteLength;
+      report(loaded);
+    }
+    return new Blob(chunks as BlobPart[], { type: r.headers.get("content-type") || "application/zstd" });
+  },
+  importTask: (
+    file: File,
+    options?: { mode?: "resume" | "fork"; goal?: string; name?: string; description?: string },
+    onProgress?: (progress: TransferProgress) => void,
+  ): Promise<{ task_id: number; archive_id: number; mode: string; warnings?: string[] }> =>
+    new Promise((resolve, reject) => {
+      const token = getToken();
+      const form = new FormData();
+      if (options?.mode) form.append("mode", options.mode);
+      if (options?.goal) form.append("goal", options.goal);
+      if (options?.name) form.append("name", options.name);
+      if (options?.description) form.append("description", options.description);
+      form.append("file", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/tasks/import");
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (event) => {
+        onProgress?.({
+          loaded: event.loaded,
+          total: event.lengthComputable ? event.total : file.size,
+          percent: event.lengthComputable && event.total > 0 ? Math.round((event.loaded / event.total) * 100) : null,
+        });
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(
+              JSON.parse(xhr.responseText) as {
+                task_id: number;
+                archive_id: number;
+                mode: string;
+                warnings?: string[];
+              },
+            );
+          } catch {
+            reject(new ApiError("POST /tasks/import: invalid response", xhr.status));
+          }
+          return;
+        }
+        let message = `POST /tasks/import: ${xhr.status}`;
+        try {
+          const payload = JSON.parse(xhr.responseText) as { error?: unknown };
+          if (typeof payload.error === "string" && payload.error.trim()) message = payload.error.trim();
+        } catch {
+          // keep status fallback
+        }
+        reject(new ApiError(message, xhr.status));
+      };
+      xhr.onerror = () => reject(new ApiError("POST /tasks/import: network error", 0));
+      xhr.onabort = () => reject(new ApiError("POST /tasks/import: aborted", 0));
+      xhr.send(form);
+    }),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),
@@ -853,12 +904,7 @@ export const api = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
-  findingTrafficRaw: async (
-    id: string,
-    bindingId: string,
-    side: "request" | "response",
-    contextTask?: string,
-  ) => {
+  findingTrafficRaw: async (id: string, bindingId: string, side: "request" | "response", contextTask?: string) => {
     const token = getToken();
     const response = await fetch(
       `/api/exploration/findings/${id}/traffic/${bindingId}/raw?side=${side}${contextTask ? `&context_task=${encodeURIComponent(contextTask)}` : ""}`,
@@ -1184,8 +1230,7 @@ export const api = {
   setSettings: (patch: Partial<Settings>) => put<Settings>(`/settings`, patch),
   noiseStatus: () => get<import("@/lib/types").NoiseStatus>(`/settings/noise`),
   stealthStatus: () => get<StealthStatus>(`/stealth`),
-  setStealth: (enabled: boolean, force = false) =>
-    put<StealthStatus>(`/stealth`, { enabled, force }),
+  setStealth: (enabled: boolean, force = false) => put<StealthStatus>(`/stealth`, { enabled, force }),
   // Dial every pasted global proxy and report per-entry success.
   testGlobalProxy: (patch: { global_proxy?: string; target?: string }) =>
     post<{
@@ -1429,12 +1474,14 @@ export const api = {
   }) => post<{ id: number }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
   llmCapability: (id: number) =>
-    post<{ profile_id: number; profile: string; format: string; model: string; results: { name: string; ok: boolean; detail?: string; latency_ms: number }[] }>(
-      `/llm/profiles/${id}/capability`,
-      {},
-    ),
-  duplicateLLMProfile: (id: string) =>
-    post<{ id: number }>(`/llm/profiles/${id}/duplicate`, {}),
+    post<{
+      profile_id: number;
+      profile: string;
+      format: string;
+      model: string;
+      results: { name: string; ok: boolean; detail?: string; latency_ms: number }[];
+    }>(`/llm/profiles/${id}/capability`, {}),
+  duplicateLLMProfile: (id: string) => post<{ id: number }>(`/llm/profiles/${id}/duplicate`, {}),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),
   setLLMProfileDisabled: (id: string, disabled: boolean) =>
     post<{ ok: boolean }>(`/llm/profiles/${id}/disabled`, { disabled }),
@@ -1773,7 +1820,6 @@ export const api = {
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
 };
-
 
 export type StealthCheck = {
   key: string;

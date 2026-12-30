@@ -2076,7 +2076,7 @@
   "Source task unavailable": "来源任务不可用",
   "Source {source}": "来源 {source}",
   "Spawns": "派生",
-  "Stalled": "已停滞",
+  "Stalled": "停滞",
   "Standalone Q&A for {label}": "{label} 的独立问答",
   "Standalone Q&A · No tool execution": "独立问答 · 无工具执行",
   "Start": "起点",
@@ -3175,7 +3175,12 @@
   "Direct connection — no search proxy": "Direct connection — no search proxy",
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "自动批准所有拦截请求和范围内的目标请求；拒绝/阻止规则仍然生效。",
+  "Downloading {percent}% · {loaded} / {total}": "正在下载 {percent}% · {loaded} / {total}",
+  "Downloading… {loaded}": "正在下载… {loaded}",
   "Export cookies to task": "Export cookies to task",
   "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
-  "Waiting": "等待中"
+  "Uploading {percent}% · {loaded} / {total}": "正在上传 {percent}% · {loaded} / {total}",
+  "Uploading… {loaded}": "正在上传… {loaded}",
+  "Waiting": "等待中",
+  "Stalled": "已停滞"
 }

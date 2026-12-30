@@ -417,7 +417,13 @@ func insertArchiveRows(tx *sql.Tx, table string, raw json.RawMessage) error {
 	if rawRowCount(raw) == 0 {
 		return nil
 	}
-	_, err = tx.Exec(`INSERT INTO `+table+` SELECT * FROM json_populate_recordset(NULL::`+table+`,$1::json)`, string(raw))
+	query := `INSERT INTO ` + table + ` SELECT * FROM json_populate_recordset(NULL::` + table + `,$1::json)`
+	if table == "task_asset_links" {
+		// Restoring assets fires sync_task_asset_links, which already created
+		// generic links for this task; the archived rows carry the provenance.
+		query += ` ON CONFLICT (task_id, asset_id) DO UPDATE SET source=EXCLUDED.source, source_summary=EXCLUDED.source_summary, source_node_id=EXCLUDED.source_node_id`
+	}
+	_, err = tx.Exec(query, string(raw))
 	return err
 }
 
@@ -589,6 +595,22 @@ func remapArchiveAssetReferences(tables map[string]json.RawMessage, mapping map[
 					row["asset_id"] = replacement
 				}
 			}
+		}
+		if table == "task_asset_links" {
+			// Distinct archived assets can resolve to the same live asset.
+			seen := map[string]bool{}
+			deduped := rows[:0]
+			for _, row := range rows {
+				taskID, _ := jsonInt64(row["task_id"])
+				assetID, _ := jsonInt64(row["asset_id"])
+				key := fmt.Sprintf("%d:%d", taskID, assetID)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				deduped = append(deduped, row)
+			}
+			rows = deduped
 		}
 		out[table], _ = json.Marshal(rows)
 	}

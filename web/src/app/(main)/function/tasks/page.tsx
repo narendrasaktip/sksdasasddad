@@ -18,16 +18,15 @@ import {
 } from "@dnd-kit/core";
 import {
   ArchiveIcon,
-  DownloadIcon,
-  GitForkIcon,
-  UploadIcon,
   ArrowDownIcon,
   ArrowUpDownIcon,
   ArrowUpIcon,
   ChevronRightIcon,
+  DownloadIcon,
   EyeIcon,
   FileTextIcon,
   FolderInputIcon,
+  GitForkIcon,
   GripVerticalIcon,
   Loader2Icon,
   PaperclipIcon,
@@ -45,6 +44,7 @@ import {
   Trash2Icon,
   TrashIcon,
   Undo2Icon,
+  UploadIcon,
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -125,7 +125,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
-import { api } from "@/lib/api";
+import { api, type TransferProgress } from "@/lib/api";
 import { combinedReportFilename, combineTaskReports, type TaskReportMode } from "@/lib/combined-report";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
@@ -1712,8 +1712,29 @@ function ArchiveConfirmDialog({
   );
 }
 
+function transferProgressText(direction: "Download" | "Upload", progress: TransferProgress | null): string {
+  const loaded = formatBytes(progress?.loaded ?? 0);
+  if (progress?.total && progress.percent != null) {
+    const total = formatBytes(progress.total);
+    return direction === "Download"
+      ? t("Downloading {percent}% · {loaded} / {total}", { percent: progress.percent, loaded, total })
+      : t("Uploading {percent}% · {loaded} / {total}", { percent: progress.percent, loaded, total });
+  }
+  return direction === "Download" ? t("Downloading… {loaded}", { loaded }) : t("Uploading… {loaded}", { loaded });
+}
+
+function exportDownloadName(task: Task): string {
+  const slug = (task.name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `artex-task-${task.id}-${slug}.tar.zst` : `artex-task-${task.id}.tar.zst`;
+}
+
 function TaskPortableActions({ task }: { task: Task }) {
   const [exporting, setExporting] = React.useState(false);
+  const [exportProgress, setExportProgress] = React.useState<TransferProgress | null>(null);
   const [forkOpen, setForkOpen] = React.useState(false);
   const [goal, setGoal] = React.useState("");
   const [name, setName] = React.useState("");
@@ -1721,18 +1742,26 @@ function TaskPortableActions({ task }: { task: Task }) {
 
   const handleExport = async () => {
     setExporting(true);
+    const toastId = `export-task-${task.id}`;
+    setExportProgress({ loaded: 0, total: 0, percent: null });
+    toast.loading(transferProgressText("Download", null), { id: toastId });
     try {
-      const blob = await api.exportTask(task.id);
+      const blob = await api.exportTask(task.id, (progress) => {
+        setExportProgress(progress);
+        toast.loading(transferProgressText("Download", progress), { id: toastId });
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `artex-task-${task.id}.tar.zst`;
+      link.download = exportDownloadName(task);
       link.click();
       URL.revokeObjectURL(url);
+      toast.success(t("Export download started"), { id: toastId });
     } catch (error) {
-      toast.error(t("Export failed: {error}", { error: (error as Error).message }));
+      toast.error(t("Export failed: {error}", { error: (error as Error).message }), { id: toastId });
     } finally {
       setExporting(false);
+      setExportProgress(null);
     }
   };
 
@@ -1758,15 +1787,20 @@ function TaskPortableActions({ task }: { task: Task }) {
         size="icon"
         variant="ghost"
         aria-label={t("Export task")}
-        title={t("Export task")}
         disabled={exporting}
         onClick={() => void handleExport()}
+        title={exporting ? transferProgressText("Download", exportProgress) : t("Export task")}
       >
         {exporting ? <Spinner /> : <DownloadIcon />}
       </Button>
       <AlertDialog open={forkOpen} onOpenChange={(open) => !forking && setForkOpen(open)}>
         <AlertDialogTrigger asChild>
-          <Button size="icon" variant="ghost" aria-label={t("Fork task with new goal")} title={t("Fork task with new goal")}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t("Fork task with new goal")}
+            title={t("Fork task with new goal")}
+          >
             <GitForkIcon />
           </Button>
         </AlertDialogTrigger>
@@ -1774,7 +1808,9 @@ function TaskPortableActions({ task }: { task: Task }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Fork task #{id}", { id: task.id })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("The new task keeps this task's assets, facts and findings, abandons the old goals and starts from a new goal.")}
+              {t(
+                "The new task keeps this task's assets, facts and findings, abandons the old goals and starts from a new goal.",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex flex-col gap-2">
@@ -1815,20 +1851,29 @@ function TaskPortableActions({ task }: { task: Task }) {
 function ImportTaskButton() {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [busy, setBusy] = React.useState(false);
+  const [progress, setProgress] = React.useState<TransferProgress | null>(null);
 
   const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     setBusy(true);
+    const toastId = "task-import";
+    const initial = { loaded: 0, total: file.size, percent: file.size > 0 ? 0 : null };
+    setProgress(initial);
+    toast.loading(transferProgressText("Upload", initial), { id: toastId });
     try {
-      const result = await api.importTask(file);
-      toast.success(t("Task imported as #{id}", { id: result.task_id }));
+      const result = await api.importTask(file, undefined, (next) => {
+        setProgress(next);
+        toast.loading(transferProgressText("Upload", next), { id: toastId });
+      });
+      toast.success(t("Task imported as #{id}", { id: result.task_id }), { id: toastId });
       window.dispatchEvent(new Event("artex:tasks-refresh"));
     } catch (error) {
-      toast.error(t("Import failed: {error}", { error: (error as Error).message }));
+      toast.error(t("Import failed: {error}", { error: (error as Error).message }), { id: toastId });
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -1843,7 +1888,7 @@ function ImportTaskButton() {
       />
       <Button size="sm" variant="outline" disabled={busy} onClick={() => inputRef.current?.click()}>
         {busy ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
-        {t("Import task")}
+        {busy ? transferProgressText("Upload", progress) : t("Import task")}
       </Button>
     </>
   );

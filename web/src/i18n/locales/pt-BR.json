@@ -2076,7 +2076,7 @@
   "Source task unavailable": "Tarefa de origem indisponível",
   "Source {source}": "Fonte {source}",
   "Spawns": "Gera",
-  "Stalled": "Parado",
+  "Stalled": "Estagnado",
   "Standalone Q&A for {label}": "Q&A independente para {label}",
   "Standalone Q&A · No tool execution": "Q&A independente · Sem execução de ferramentas",
   "Start": "Iniciar",
@@ -3175,7 +3175,12 @@
   "Direct connection — no search proxy": "Direct connection — no search proxy",
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Aprova automaticamente todos os pedidos de interceptação e alvos dentro do escopo; regras de negação/bloqueio continuam valendo.",
+  "Downloading {percent}% · {loaded} / {total}": "Baixando {percent}% · {loaded} / {total}",
+  "Downloading… {loaded}": "Baixando… {loaded}",
   "Export cookies to task": "Export cookies to task",
   "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
-  "Waiting": "Aguardando"
+  "Uploading {percent}% · {loaded} / {total}": "Enviando {percent}% · {loaded} / {total}",
+  "Uploading… {loaded}": "Enviando… {loaded}",
+  "Waiting": "Aguardando",
+  "Stalled": "Parado"
 }

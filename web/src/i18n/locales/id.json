@@ -2224,7 +2224,7 @@
   "sse (legacy)": "sse (legacy)",
   "stage_files": "stage_files",
   "stage_package_delete": "stage_package_delete",
-  "Stalled": "Terhenti",
+  "Stalled": "Terhambat",
   "Standalone Q&A · No tool execution": "Q&A mandiri · Tanpa eksekusi tool",
   "Standalone Q&A for {label}": "Q&A mandiri untuk {label}",
   "Start": "Mulai",
@@ -3175,7 +3175,12 @@
   "Direct connection — no search proxy": "Koneksi langsung — tanpa proxy pencarian",
   "No proxy · direct": "Tanpa proxy · langsung",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Setujui otomatis semua permintaan intercept dan target dalam scope; aturan deny/block tetap berlaku.",
+  "Downloading {percent}% · {loaded} / {total}": "Mengunduh {percent}% · {loaded} / {total}",
+  "Downloading… {loaded}": "Mengunduh… {loaded}",
   "Export cookies to task": "Export cookies to task",
   "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
-  "Waiting": "Menunggu"
+  "Uploading {percent}% · {loaded} / {total}": "Mengunggah {percent}% · {loaded} / {total}",
+  "Uploading… {loaded}": "Mengunggah… {loaded}",
+  "Waiting": "Menunggu",
+  "Stalled": "Terhenti"
 }

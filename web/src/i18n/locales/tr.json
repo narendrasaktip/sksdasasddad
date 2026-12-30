@@ -2076,7 +2076,7 @@
   "Source task unavailable": "Kaynak görev kullanılamıyor",
   "Source {source}": "Kaynak {source}",
   "Spawns": "Başlatır",
-  "Stalled": "Durakladı",
+  "Stalled": "Takıldı",
   "Standalone Q&A for {label}": "{label} için bağımsız soru-cevap",
   "Standalone Q&A · No tool execution": "Bağımsız soru-cevap · Araç çalıştırılmaz",
   "Start": "Başlangıç",
@@ -3175,7 +3175,12 @@
   "Direct connection — no search proxy": "Direct connection — no search proxy",
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Tüm interception isteklerini ve kapsam içi hedef taleplerini otomatik onaylar; red/engelleme kuralları geçerli kalır.",
+  "Downloading {percent}% · {loaded} / {total}": "İndiriliyor {percent}% · {loaded} / {total}",
+  "Downloading… {loaded}": "İndiriliyor… {loaded}",
   "Export cookies to task": "Export cookies to task",
   "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
-  "Waiting": "Bekliyor"
+  "Uploading {percent}% · {loaded} / {total}": "Karşıya yükleniyor {percent}% · {loaded} / {total}",
+  "Uploading… {loaded}": "Karşıya yükleniyor… {loaded}",
+  "Waiting": "Bekliyor",
+  "Stalled": "Durakladı"
 }

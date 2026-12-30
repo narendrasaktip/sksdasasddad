@@ -159,6 +159,15 @@ func (s *Server) exportTaskPackage(taskID int64) (path string, checksum string, 
 	if err != nil {
 		return "", "", 0, cleanup, err
 	}
+	// A portable package may be imported by another instance with a different
+	// secret key, so ship the opened heads and let the importer seal them again.
+	if len(evidenceSnapshots) > 0 {
+		raw, err := json.Marshal(evidenceSnapshots)
+		if err != nil {
+			return "", "", 0, cleanup, err
+		}
+		snapshot.Tables["traffic_evidence_snapshots"] = raw
+	}
 	if err := s.evidenceStore().CopySnapshots(s.ctx, evidenceSnapshots, filepath.Join(payloadDir, "evidence")); err != nil {
 		return "", "", 0, cleanup, fmt.Errorf("export evidence: %w", err)
 	}
@@ -198,9 +207,40 @@ func (s *Server) exportTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	name := ""
+	if task, loadErr := s.m.pg.GetTask(numeric); loadErr == nil && task != nil {
+		name = task.Name
+	}
 	w.Header().Set("Content-Type", "application/zstd")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("artex-task-%d.tar.zst", numeric)))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exportTaskFilename(numeric, name)))
 	http.ServeContent(w, r, filepath.Base(path), info.ModTime(), file)
+}
+
+// exportTaskFilename includes the task name when it has a filesystem-safe slug.
+func exportTaskFilename(taskID int64, name string) string {
+	slug := exportNameSlug(name)
+	if slug == "" {
+		return fmt.Sprintf("artex-task-%d.tar.zst", taskID)
+	}
+	return fmt.Sprintf("artex-task-%d-%s.tar.zst", taskID, slug)
+}
+
+func exportNameSlug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_'
+		if ok {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.Trim(b.String(), "-._")
 }
 
 // forkTask exports a task package and imports it in fork mode with a new goal in

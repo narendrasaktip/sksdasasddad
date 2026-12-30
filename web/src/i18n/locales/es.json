@@ -3175,7 +3175,12 @@
   "Direct connection — no search proxy": "Direct connection — no search proxy",
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Aprueba automáticamente todas las solicitudes de interceptación y objetivos dentro del alcance; las reglas de denegación/bloqueo siguen aplicando.",
+  "Downloading {percent}% · {loaded} / {total}": "Descargando {percent}% · {loaded} / {total}",
+  "Downloading… {loaded}": "Descargando… {loaded}",
   "Export cookies to task": "Export cookies to task",
   "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
-  "Waiting": "Esperando"
+  "Uploading {percent}% · {loaded} / {total}": "Subiendo {percent}% · {loaded} / {total}",
+  "Uploading… {loaded}": "Subiendo… {loaded}",
+  "Waiting": "Esperando",
+  "Stalled": "Estancado"
 }
