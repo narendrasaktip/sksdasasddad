@@ -1351,6 +1351,11 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		dto := taskDTO(t, s.resolvedTaskStatus(t))
 		applyTaskArchiveBlocker(&dto, archiveBlockers)
 		s.applyTaskMetrics(&dto, t, metrics[t.ExpID])
+		if t.Store != nil {
+			if progress, perr := t.Store.PlanningProgress(r.Context()); perr == nil {
+				dto.Planning = planningDTO(progress)
+			}
+		}
 		dtos = append(dtos, dto)
 	}
 	writeJSON(w, 200, map[string]any{"tasks": dtos, "active": active})
