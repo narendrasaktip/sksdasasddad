@@ -65,6 +65,9 @@ func (s *Server) checkSandboxReady(ctx context.Context) error {
 	if !h.OK || !h.Docker {
 		return fmt.Errorf("cannot start task: %w (health ok=%v docker=%v)", sandbox.ErrDockerUnavailable, h.OK, h.Docker)
 	}
+	if s.m != nil && s.m.GlobalProxyAllUnhealthy() {
+		return fmt.Errorf("cannot start task: all configured global proxy upstreams are unhealthy — fix/replace the global proxy credentials or clear the proxy for direct egress")
+	}
 	return nil
 }
 

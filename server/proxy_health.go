@@ -93,6 +93,29 @@ func (m *Manager) HealthyGlobalProxy() string {
 	return strings.Join(healthy, ",")
 }
 
+func (m *Manager) GlobalProxyAllUnhealthy() bool {
+	if m == nil || m.proxyHealth == nil {
+		return false
+	}
+	raw := m.GlobalProxyPool()
+	if raw == "" {
+		return false
+	}
+	m.proxyHealth.mu.RLock()
+	same := m.proxyHealth.raw == raw
+	entries := append([]ProxyHealthEntry(nil), m.proxyHealth.entries...)
+	m.proxyHealth.mu.RUnlock()
+	if !same || len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		if e.OK {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Manager) refreshProxyHealth(ctx context.Context) {
 	if m == nil || m.proxyHealth == nil {
 		return

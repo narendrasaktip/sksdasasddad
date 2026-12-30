@@ -189,7 +189,15 @@ func (t *sandboxBashTool) Call(ctx context.Context, input json.RawMessage, tc *a
 		}
 		return actool.Errorf(fmt.Sprintf("Error: sandbox execution failed (ARTEX_SANDBOX=required, no local fallback): %v", err)), nil
 	}
-	return formatSandboxExecResult(resp, tc), nil
+	res := formatSandboxExecResult(resp, tc)
+	if isEgressInfrastructureError(res.Flatten()) {
+		msg := res.Flatten() + "\n\n[ARTEX egress infrastructure failure: the request never reached the target (proxy outage/auth). Do not retry target payloads or clearance; call ask_operator once with this error.]"
+		if res.IsError {
+			return actool.Errorf(msg), nil
+		}
+		return actool.Text(msg), nil
+	}
+	return res, nil
 }
 
 func formatSandboxExecResult(resp sandbox.ExecResponse, tc *actool.ToolContext) actool.Result {

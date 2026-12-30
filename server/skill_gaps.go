@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -21,6 +23,13 @@ func (s *Server) skillGapsBlock(limit int) string {
 	}
 	var b strings.Builder
 	for _, g := range gaps {
+		// A skill file already on disk is not a gap; skip it even if old miss rows
+		// remain in skill_usage, so the planner stops re-creating existing skills.
+		if s.skillDir != "" {
+			if _, err := os.Stat(filepath.Join(s.skillDir, g.Skill, "SKILL.md")); err == nil {
+				continue
+			}
+		}
 		fmt.Fprintf(&b, "%s — %d miss(es), %d hit(s), agent %s\n", g.Skill, g.Misses, g.Hits, g.AgentKey)
 	}
 	return strings.TrimRight(b.String(), "\n")
