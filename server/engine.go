@@ -153,6 +153,7 @@ type Engine struct {
 	steerBox map[int64][]string
 
 	plannerRound sync.Map // taskID -> int, planner round counter (for UI round separators)
+	waitRounds   sync.Map // taskID -> *atomic.Int64, consecutive planner 'waiting' rounds with no runnable work
 
 	// Task-level timeout (see docs/task-timeout-and-settle-design.md):
 	settling sync.Map // taskID -> bool, the task has entered the settlement sequence (stop dispatching/claiming intents)
@@ -1372,6 +1373,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			e.cancelExec(t.ID, agent.AbortGoalMet)
 		default:
 			log.Printf("[planner] task %s planning finished", t.ID)
+			if err == nil {
+				e.notePlannerWait(ectx, t)
+			}
 		}
 		// Record the post-round open-goal fingerprint for quiet-mode (#79):
 		// goals opened or closed by this round change it, so a later edge can
@@ -1413,6 +1417,45 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 // planner) do not move lastRoundEnd, so they never swallow a heartbeat.
 func staleHeartbeat(tick, lastRoundEnd time.Time) bool {
 	return !lastRoundEnd.IsZero() && tick.Before(lastRoundEnd)
+}
+
+// notePlannerWait auto-pauses a task that keeps ending rounds in the "waiting"
+// state (no ready/running intents, goal still open). Without this an externally
+// blocked task stays "created" forever, keeps its heartbeat ticker alive, and
+// looks healthy in the UI while no worker is doing anything. Two consecutive
+// waiting rounds are required so a one-off wait while a worker settles is not
+// mistaken for an idle task; any real work or graph change resets the streak.
+func (e *Engine) notePlannerWait(ctx context.Context, t *Task) {
+	if t == nil || e.IsPaused(t.ID) || e.IsDeleting(t.ID) {
+		return
+	}
+	state, err := t.Store.PlanningProgress(ctx)
+	if err != nil || state.State != "waiting" {
+		e.waitRounds.Delete(t.ID)
+		return
+	}
+	snap, err := t.Store.PlanningSnapshot(ctx)
+	if err != nil || snap.Running > 0 || snap.Ready > 0 {
+		e.waitRounds.Delete(t.ID)
+		return
+	}
+	v, _ := e.waitRounds.LoadOrStore(t.ID, &atomic.Int64{})
+	n := v.(*atomic.Int64).Add(1)
+	if n < 2 {
+		return
+	}
+	e.waitRounds.Delete(t.ID)
+	cause := agent.Causef("auto_idle_waiting", "Task auto-paused: waiting on external prerequisite with no runnable work",
+		"Auto-paused idle task %s after %d consecutive planning waits with no ready/running intents. Reason: %s. Resume after fixing the prerequisite/egress.", t.ID, n, state.Reason)
+	e.Pause(t.ID, cause)
+	if e.m != nil {
+		if err := e.m.ApplyTaskPause(t.ID); err != nil {
+			log.Printf("[planner] task %s auto-idle pause failed: %v", t.ID, err)
+			e.Resume(t)
+			return
+		}
+	}
+	log.Printf("[planner] task %s auto-paused idle after %d waiting rounds (reason=%q)", t.ID, n, state.Reason)
 }
 
 // claimSweepLoop periodically returns this task's expired intent claims (no

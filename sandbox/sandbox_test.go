@@ -310,6 +310,9 @@ func TestEgressPolicyAndProxyAllowDenyAndDNSPinning(t *testing.T) {
 	if !strings.Contains(string(rawLog), `"decision":"allow"`) || !strings.Contains(string(rawLog), `"decision":"deny"`) {
 		t.Fatalf("egress.jsonl missing allow/deny records:\n%s", rawLog)
 	}
+	if !strings.Contains(string(rawLog), `"reason":`) {
+		t.Fatalf("egress.jsonl missing decision reason:\n%s", rawLog)
+	}
 }
 
 func TestDemuxDockerStreamCapsAt1MiB(t *testing.T) {

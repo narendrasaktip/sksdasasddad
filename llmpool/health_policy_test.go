@@ -65,3 +65,28 @@ func TestZeroPolicyKeepsDefaults(t *testing.T) {
 		t.Fatalf("cooldown=%v, want the first ladder rung (~1min)", d)
 	}
 }
+
+// Missing model/credentials is a configuration error: probe fail/backoff retries
+// must not clear it, and a restart restoring LastError must keep it permanent.
+func TestPermanentConfigErrorStaysOpen(t *testing.T) {
+	reg := NewRegistry(nil, nil)
+	if !reg.Trip(1, "openai: status 404: model_not_found: No active credentials for provider", true) {
+		t.Fatal("permanent 404 should trip immediately")
+	}
+	if !reg.Get(1).Open() || !reg.IsPermanent(1) {
+		t.Fatal("permanent profile must stay open and be marked permanent")
+	}
+	reg.FailProbe(1, "context deadline exceeded")
+	if !reg.Get(1).Open() || !reg.IsPermanent(1) {
+		t.Fatal("failed probe must not clear a permanent config error")
+	}
+	restored := NewRegistry(nil, nil)
+	restored.Restore(1, State{LastError: "openai: status 404: model_not_found", OpenUntil: time.Now().Add(-time.Second)})
+	if !restored.IsOpen(1) || !restored.IsPermanent(1) {
+		t.Fatal("restored permanent state lost after restart")
+	}
+	reg.Reset(1)
+	if reg.IsOpen(1) || reg.IsPermanent(1) {
+		t.Fatal("Reset must clear the permanent marker")
+	}
+}

@@ -112,7 +112,7 @@ func (p *EgressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 
 	_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
 	n := relayBidirectional(clientConn, buf, up)
-	p.Policy.logDecision(host, port, addr.String(), "https-connect", "allow", n)
+	p.Policy.logDecision(host, port, addr.String(), "https-connect", "allow", n, "")
 }
 
 // upstreamStatus distinguishes a policy denial (403) from an upstream proxy
@@ -178,7 +178,7 @@ func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		p.noteBlock(host, resp.StatusCode)
 	}
 	if err != nil {
-		p.Policy.logDecision(host, port, addr.String(), "http", "error", 0)
+		p.Policy.logDecision(host, port, addr.String(), "http", "error", 0, errorReason(err))
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -190,7 +190,7 @@ func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	n, _ := io.Copy(w, resp.Body)
-	p.Policy.logDecision(host, port, addr.String(), "http", "allow", n)
+	p.Policy.logDecision(host, port, addr.String(), "http", "allow", n, "")
 }
 
 type blockState struct {
@@ -321,7 +321,7 @@ func (p *EgressProxy) handleSOCKS5Conn(ctx context.Context, c net.Conn) {
 	_ = c.SetDeadline(time.Time{})
 	_, _ = c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 	n := relayBidirectional(c, br, up)
-	p.Policy.logDecision(host, port, addr.String(), "socks5", "allow", n)
+	p.Policy.logDecision(host, port, addr.String(), "socks5", "allow", n, "")
 }
 
 func relayBidirectional(client net.Conn, clientBuf io.Reader, upstream net.Conn) int64 {

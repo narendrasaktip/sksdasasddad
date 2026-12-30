@@ -384,7 +384,7 @@ Operator handoff on environmental blocks:
 // the infrastructure-vs-target distinction. A failing CONNECT tunnel is never a
 // WAF verdict and must not spend the worker's budget on clearance retries.
 func workerEgressFailureBlock() string {
-	return "\n\n**Egress infrastructure vs target/WAF**: a proxy error (`CONNECT tunnel failed, response 502/407/503/504`, `upstream proxy`, `proxy authentication failed`, `proxy pool`) means the sandbox egress path failed and the request never reached the target. Do not retry payloads, do not attempt Cloudflare/Turnstile clearance or browser calls, and do not blame the target or WAF. Call ask_operator once with the exact proxy error so the operator can fix the global proxy/egress, then pause that direction."
+	return "\n\n**Egress infrastructure vs target/WAF**: a proxy error (`CONNECT tunnel failed, response 502/407/503/504`, `upstream proxy`, `proxy authentication failed`, `proxy pool`) means the sandbox egress path failed and the request never reached the target. Do not retry payloads, do not attempt Cloudflare/Turnstile clearance or browser calls, and do not blame the target or WAF. Call ask_operator once with the exact proxy error so the operator can fix the global proxy/egress, then pause that direction.\n\n**DNS through the egress resolver**: never hardcode a public resolver (`dig @1.1.1.1`, `nslookup ... 8.8.8.8`, `amass -r 1.1.1.1`). The sandbox has no direct internet/default route, so direct UDP/53 fails with `network unreachable` and amass times out. Use the system resolver (omit the `@server` / `-r` flag); it routes through the task egress proxy's policy DNS server."
 }
 
 // workerTrafficBlock is section [B]: the traffic-tool note, code-injected only when

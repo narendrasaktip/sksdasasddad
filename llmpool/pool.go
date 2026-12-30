@@ -164,6 +164,9 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 			lastErr = failed
 			if tripped, msg := p.health.RecordCall(ctx, m.ID, true, false, failed); tripped {
 				slog.Warn("[llmpool] profile breaker tripped", "profile", m.Name, "model", m.Model, "reason", msg)
+				if p.health.IsPermanent(m.ID) {
+					slog.Error("[llmpool] profile permanently disabled: fix model/credentials or reset the breaker", "profile", m.Name, "model", m.Model, "reason", msg)
+				}
 			}
 			if i+1 < len(order) {
 				n := order[i+1]
@@ -209,6 +212,9 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 		lastErr = err
 		if tripped, msg := p.health.RecordCall(ctx, m.ID, false, false, err); tripped {
 			slog.Warn("[llmpool] profile breaker tripped", "profile", m.Name, "model", m.Model, "reason", msg)
+			if p.health.IsPermanent(m.ID) {
+				slog.Error("[llmpool] profile permanently disabled: fix model/credentials or reset the breaker", "profile", m.Name, "model", m.Model, "reason", msg)
+			}
 		}
 		if i+1 < len(order) {
 			n := order[i+1]

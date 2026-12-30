@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
@@ -151,6 +152,9 @@ func noteHostBlock(taskID int64, hosts []string, class string) []string {
 			e.blocked = now
 			e.deadline = now.Add(banTTL)
 			blocked = append(blocked, h)
+			slog.Warn("[ban] host blocked", "task_id", taskID, "host", h, "class", e.class,
+				"hits", e.hits, "window", banWindow.String(), "ttl", banTTL.String(),
+				"blocked_until", e.deadline.UTC().Format(time.RFC3339))
 		}
 	}
 	return blocked

@@ -11,6 +11,7 @@ package llmpool
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -28,10 +29,27 @@ type State struct {
 	OpenUntil time.Time // zero / past = closed (usable)
 	LastError string
 	LastAt    time.Time
+	Permanent bool // configuration error (missing model/credentials): skip until fixed or reset
 }
 
 // Open reports whether the breaker is currently open (profile should be skipped).
-func (s State) Open() bool { return time.Now().Before(s.OpenUntil) }
+func (s State) Open() bool { return s.Permanent || time.Now().Before(s.OpenUntil) }
+
+// isPermanentErrorMessage recognizes configuration errors that will not heal
+// by retrying: the model is missing on the upstream, credentials are absent, or
+// the API key is rejected. A transient 5xx/timeout/429 is not permanent.
+func isPermanentErrorMessage(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, marker := range []string{
+		"model_not_found", "no active credentials", "no active credentials for provider",
+		"invalid_api_key", "invalid api key", "incorrect api key", "authentication failed",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 // softTripAfter is the DEFAULT number of consecutive TRANSIENT failures (429 /
 // 5xx / network) that trip the breaker. Deterministic failures (no credit, bad
@@ -101,6 +119,9 @@ func (r *Registry) Restore(id int64, st State) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cp := st
+	if cp.Permanent || isPermanentErrorMessage(cp.LastError) {
+		cp.Permanent = true
+	}
 	r.m[id] = &cp
 }
 
@@ -116,6 +137,10 @@ func (r *Registry) Get(id int64) State {
 
 // IsOpen reports whether a profile is in its cooling-off window.
 func (r *Registry) IsOpen(id int64) bool { return r.Get(id).Open() }
+
+// IsPermanent reports whether a profile was disabled for a configuration error
+// (missing model/credentials) rather than a transient outage.
+func (r *Registry) IsPermanent(id int64) bool { return r.Get(id).Permanent }
 
 // Pass records a successful call: clears the failure counters so a profile that
 // recovers is fully trusted again (and drops the persisted row).
@@ -150,7 +175,14 @@ func (r *Registry) Trip(id int64, errMsg string, hard bool) (tripped bool) {
 	softTrip := r.tripAfter()
 	if hard || (softTrip > 0 && st.Fails >= softTrip) {
 		st.Trips++
-		st.OpenUntil = time.Now().Add(r.coolFor(st.Trips))
+		if hard && isPermanentErrorMessage(errMsg) {
+			st.Permanent = true
+		}
+		if st.Permanent {
+			st.OpenUntil = time.Now().Add(365 * 24 * time.Hour)
+		} else {
+			st.OpenUntil = time.Now().Add(r.coolFor(st.Trips))
+		}
 		st.Fails = 0 // counted into this trip; start fresh for the half-open probe
 		tripped = true
 	}
@@ -217,6 +249,15 @@ func (r *Registry) FailProbe(id int64, errMsg string) {
 	}
 	st.LastError = errMsg
 	st.LastAt = time.Now()
+	if st.Permanent || isPermanentErrorMessage(errMsg) {
+		st.Permanent = true
+		st.OpenUntil = time.Now().Add(365 * 24 * time.Hour)
+		st.Fails = 0
+		if r.persist != nil {
+			r.persist(id, *st)
+		}
+		return
+	}
 	st.OpenUntil = time.Now().Add(r.coolFor(st.Trips))
 	st.Fails = 0
 	if r.persist != nil {

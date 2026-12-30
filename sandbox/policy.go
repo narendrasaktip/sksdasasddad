@@ -56,6 +56,7 @@ type EgressLogEntry struct {
 	ResolvedIP string `json:"resolved_ip"`
 	Protocol   string `json:"protocol"`
 	Decision   string `json:"decision"`
+	Reason     string `json:"reason,omitempty"`
 	Bytes      int64  `json:"bytes"`
 }
 
@@ -305,12 +306,13 @@ func (p *EgressPolicy) resolveAllowed(ctx context.Context, host string) ([]netip
 // order, so one blackholed CDN address doesn't fail the whole request.
 func (p *EgressPolicy) DialPinned(ctx context.Context, host string, port int, protocol string) (net.Conn, netip.Addr, error) {
 	if port <= 0 || port > 65535 {
-		p.logDecision(host, port, "", protocol, "deny", 0)
-		return nil, netip.Addr{}, fmt.Errorf("egress denied: invalid port %d", port)
+		msg := fmt.Sprintf("egress denied: invalid port %d", port)
+		p.logDecision(host, port, "", protocol, "deny", 0, msg)
+		return nil, netip.Addr{}, fmt.Errorf("%s", msg)
 	}
 	addrs, err := p.resolveAllowed(ctx, host)
 	if err != nil {
-		p.logDecision(host, port, "", protocol, "deny", 0)
+		p.logDecision(host, port, "", protocol, "deny", 0, err.Error())
 		return nil, netip.Addr{}, err
 	}
 	dialFn := p.Dialer
@@ -333,11 +335,18 @@ func (p *EgressPolicy) DialPinned(ctx context.Context, host string, port int, pr
 			break
 		}
 	}
-	p.logDecision(host, port, addrs[0].String(), protocol, "error", 0)
+	p.logDecision(host, port, addrs[0].String(), protocol, "error", 0, errorReason(lastErr))
 	return nil, addrs[0], lastErr
 }
 
-func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision string, n int64) {
+func errorReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision string, n int64, reason string) {
 	if p.Logger != nil {
 		p.Logger.Log(EgressLogEntry{
 			TaskID:     p.TaskID,
@@ -346,6 +355,7 @@ func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision
 			ResolvedIP: ip,
 			Protocol:   protocol,
 			Decision:   decision,
+			Reason:     reason,
 			Bytes:      n,
 		})
 	}
@@ -355,15 +365,16 @@ func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision
 // resolve failure and returns the address DialPinned would dial.
 func (p *EgressPolicy) Check(ctx context.Context, host string, port int, protocol string) (netip.Addr, error) {
 	if port <= 0 || port > 65535 {
-		p.logDecision(host, port, "", protocol, "deny", 0)
-		return netip.Addr{}, fmt.Errorf("egress denied: invalid port %d", port)
+		msg := fmt.Sprintf("egress denied: invalid port %d", port)
+		p.logDecision(host, port, "", protocol, "deny", 0, msg)
+		return netip.Addr{}, fmt.Errorf("%s", msg)
 	}
 	addrs, err := p.resolveAllowed(ctx, host)
 	if err != nil {
-		p.logDecision(host, port, "", protocol, "deny", 0)
+		p.logDecision(host, port, "", protocol, "deny", 0, err.Error())
 		return netip.Addr{}, err
 	}
-	p.logDecision(host, port, addrs[0].String(), protocol, "allow", 0)
+	p.logDecision(host, port, addrs[0].String(), protocol, "allow", 0, "")
 	return addrs[0], nil
 }
 

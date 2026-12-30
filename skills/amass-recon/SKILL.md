@@ -45,6 +45,10 @@ Real flags worth using: `-d DOMAIN`, `-df FILE`, `-silent`, `-timeout MIN`,
 When a flag is rejected, run `amass enum -h` once and read it. Do not guess a
 second time.
 
+**Resolver rule in the sandbox:** do not pass `-r 1.1.1.1` / `-r 8.8.8.8`; the
+worker has no direct UDP/53 route and amass will hang with "engine did not
+respond". Omit `-r` so the system resolver (the task egress policy DNS) is used.
+
 ## Recipes
 
 Run from your work directory. Always `-silent` and always `-oA` with a

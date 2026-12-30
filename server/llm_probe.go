@@ -156,7 +156,13 @@ func (p *llmProfileProber) probePass(ctx context.Context) []int64 {
 			continue
 		}
 		st, tracked := snapshot[prof.ID]
-		if !tracked || (st.Trips == 0 && st.Fails == 0 && st.OpenUntil.IsZero()) {
+		if !tracked || (st.Trips == 0 && st.Fails == 0 && st.OpenUntil.IsZero() && !st.Permanent) {
+			p.clearScheduling(prof.ID)
+			continue
+		}
+		if st.Permanent {
+			// Missing model/credentials never heal by probing; wait for the operator
+			// to fix the profile or reset the breaker.
 			p.clearScheduling(prof.ID)
 			continue
 		}
