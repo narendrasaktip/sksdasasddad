@@ -113,7 +113,9 @@ export function TrafficEvidenceViewer({
                           void api
                             .findingTrafficRaw(findingId, detail.binding.id, side, contextTask)
                             .then((raw) => copyText(raw))
-                            .then((ok) => (ok ? toast.success(t("Copied as Burp message")) : toast.error(t("Copy failed"))))
+                            .then((ok) =>
+                              ok ? toast.success(t("Copied as Burp message")) : toast.error(t("Copy failed")),
+                            )
                             .catch((e: Error) => toast.error(e.message))
                         }
                       >

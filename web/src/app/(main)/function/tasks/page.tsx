@@ -494,6 +494,12 @@ export default function TasksPage() {
     load();
   }, [load, loadCategories]);
 
+  React.useEffect(() => {
+    const onRefresh = () => refreshCategoriesAndTasks();
+    window.addEventListener("artex:tasks-refresh", onRefresh);
+    return () => window.removeEventListener("artex:tasks-refresh", onRefresh);
+  }, [refreshCategoriesAndTasks]);
+
   const applyTaskCategoryMove = React.useCallback(
     (taskID: string, category: TaskCategory | null) => {
       setTasks((current) => {
@@ -1295,12 +1301,12 @@ const TaskRow = React.memo(function TaskRow({
           )}
           {task.planning?.state === "waiting" && (
             <Badge variant="outline" title={task.planning.reason}>
-              Waiting
+              {t("Waiting")}
             </Badge>
           )}
           {task.planning?.state === "stalled" && (
             <Badge variant="outline" title={task.planning.reason}>
-              Stalled
+              {t("Stalled")}
             </Badge>
           )}
         </div>
@@ -1738,7 +1744,7 @@ function TaskPortableActions({ task }: { task: Task }) {
       const result = await api.forkTask(task.id, { goal: goal.trim(), name: name.trim() || undefined });
       toast.success(t("Fork created as task #{id}", { id: result.task_id }));
       setForkOpen(false);
-      window.location.reload();
+      window.dispatchEvent(new Event("artex:tasks-refresh"));
     } catch (error) {
       toast.error(t("Fork failed: {error}", { error: (error as Error).message }));
     } finally {
@@ -1818,7 +1824,7 @@ function ImportTaskButton() {
     try {
       const result = await api.importTask(file);
       toast.success(t("Task imported as #{id}", { id: result.task_id }));
-      window.location.reload();
+      window.dispatchEvent(new Event("artex:tasks-refresh"));
     } catch (error) {
       toast.error(t("Import failed: {error}", { error: (error as Error).message }));
     } finally {

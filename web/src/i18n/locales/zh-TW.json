@@ -2224,7 +2224,7 @@
   "sse (legacy)": "sse（舊版）",
   "stage_files": "stage_files",
   "stage_package_delete": "stage_package_delete",
-  "Stalled": "停滯",
+  "Stalled": "已停滯",
   "Standalone Q&A · No tool execution": "獨立問答 · 無工具執行",
   "Standalone Q&A for {label}": "{label} 的獨立問答",
   "Start": "起點",
@@ -3176,5 +3176,6 @@
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "自動核准所有攔截請求與範圍內的目標請求；拒絕/封鎖規則仍然生效。",
   "Export cookies to task": "Export cookies to task",
-  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}"
+  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
+  "Waiting": "等待中"
 }

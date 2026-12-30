@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { CheckIcon, RefreshCwIcon, ShieldIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -127,7 +128,9 @@ export function StealthCard() {
               </div>
               <p className="pl-5 text-muted-foreground">{c.detail}</p>
               {!c.ok && c.action && (
-                <p className="pl-5 text-amber-600 dark:text-amber-400">{t("To fix:")} {c.action}</p>
+                <p className="pl-5 text-amber-600 dark:text-amber-400">
+                  {t("To fix:")} {c.action}
+                </p>
               )}
             </li>
           ))}

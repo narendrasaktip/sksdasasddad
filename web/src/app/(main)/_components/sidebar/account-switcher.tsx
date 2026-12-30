@@ -34,7 +34,7 @@ export function AccountSwitcher({
 
   function handleLogout() {
     auth.clearToken();
-    window.location.href = "/login";
+    if (window.location.pathname !== "/login") window.location.replace("/login");
   }
 
   if (!activeUser) {

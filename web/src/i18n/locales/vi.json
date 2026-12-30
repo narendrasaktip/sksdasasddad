@@ -2076,7 +2076,7 @@
   "Source task unavailable": "Tác vụ nguồn không khả dụng",
   "Source {source}": "Nguồn {source}",
   "Spawns": "Sinh ra",
-  "Stalled": "Bị đình trệ",
+  "Stalled": "Bị kẹt",
   "Standalone Q&A for {label}": "Hỏi đáp độc lập cho {label}",
   "Standalone Q&A · No tool execution": "Hỏi đáp độc lập · Không thực thi công cụ",
   "Start": "Bắt đầu",
@@ -3176,5 +3176,6 @@
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Tự động duyệt tất cả yêu cầu chặn và mục tiêu trong phạm vi; quy tắc từ chối/chặn vẫn áp dụng.",
   "Export cookies to task": "Export cookies to task",
-  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}"
+  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
+  "Waiting": "Đang chờ"
 }

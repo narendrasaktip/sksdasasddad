@@ -830,9 +830,11 @@ export default function SystemSettingsPage() {
                       </div>
                       {active && proxyLive && (
                         <div className="flex flex-col gap-1">
-                          <div className="text-xs font-medium text-muted-foreground">{t("Live proxy health (updates automatically)")}</div>
+                          <div className="text-xs font-medium text-muted-foreground">
+                            {t("Live proxy health (updates automatically)")}
+                          </div>
                           <ul className="max-h-56 overflow-auto rounded-md border p-2 font-mono text-xs">
-                            {proxyLive.results.map((r) => (
+                            {proxyLive.results.slice(0, 100).map((r) => (
                               <li key={r.proxy} className={r.ok ? "text-emerald-600" : "text-destructive"}>
                                 {r.ok ? t("ACTIVE (healthy)") : t("INACTIVE (unhealthy)")} · {r.proxy}
                                 {typeof r.latency_ms === "number" ? ` (${r.latency_ms}ms)` : ""}
@@ -840,9 +842,16 @@ export default function SystemSettingsPage() {
                               </li>
                             ))}
                           </ul>
+                          {proxyLive.results.length > 100 && (
+                            <p className="text-muted-foreground text-xs">
+                              +{proxyLive.results.length - 100} more proxies (test to inspect all)
+                            </p>
+                          )}
                           <p className="text-muted-foreground text-xs">
                             {t("Healthy proxies rotate; failed entries are skipped.")}
-                            {proxyLive.checked_at ? ` · ${t("checked at {time}", { time: new Date(proxyLive.checked_at).toLocaleString(intlLocale) })}` : ""}
+                            {proxyLive.checked_at
+                              ? ` · ${t("checked at {time}", { time: new Date(proxyLive.checked_at).toLocaleString(intlLocale) })}`
+                              : ""}
                           </p>
                         </div>
                       )}
@@ -1108,7 +1117,9 @@ export default function SystemSettingsPage() {
                             ? t("No dedicated search proxy — using global proxy")
                             : t("Direct connection — no search proxy")}
                       </span>
-                      {loaded && proxyInput !== savedWebSearchProxy && <Badge variant="outline">{t("Unsaved changes")}</Badge>}
+                      {loaded && proxyInput !== savedWebSearchProxy && (
+                        <Badge variant="outline">{t("Unsaved changes")}</Badge>
+                      )}
                     </div>
                   </div>
                 )}

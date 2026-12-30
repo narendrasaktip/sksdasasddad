@@ -110,7 +110,7 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   }
   const state = p.breaker_state ?? m?.state ?? "ok";
   const cooldown = p.breaker_cooldown_secs ?? m?.cooldown_secs ?? 0;
-  const lastError = p.breaker_last_error || m?.last_error;
+  const lastError = p.breaker_last_error ?? m?.last_error;
   if (state === "tripped" || state === "disabled") {
     const cd = cooldown > 0 ? cooldownText(cooldown) : "";
     const label = p.breaker_timeout
@@ -520,10 +520,9 @@ function ProfileSheet({
       if (failed.length === 0) {
         toast.success(t("Capability tests passed ({ok}/{total})", { ok: passed, total: r.results.length }));
       } else {
-        toast.error(
-          t("Capability tests: {ok}/{total} passed", { ok: passed, total: r.results.length }),
-          { description: failed.map((x) => `${x.name}: ${x.detail || "failed"}`).join("; ") },
-        );
+        toast.error(t("Capability tests: {ok}/{total} passed", { ok: passed, total: r.results.length }), {
+          description: failed.map((x) => `${x.name}: ${x.detail || "failed"}`).join("; "),
+        });
       }
     } catch (e) {
       toast.error(t("Capability test error: {error}", { error: (e as Error).message }));
@@ -1194,7 +1193,9 @@ export default function LLMPage() {
     const next = !p.disabled;
     try {
       await api.setLLMProfileDisabled(p.id, next);
-      toast.success(next ? t("Profile disabled: {name}", { name: p.name }) : t("Profile enabled: {name}", { name: p.name }));
+      toast.success(
+        next ? t("Profile disabled: {name}", { name: p.name }) : t("Profile enabled: {name}", { name: p.name }),
+      );
       await load();
     } catch (e) {
       toast.error(t("Update failed: {error}", { error: (e as Error).message }));

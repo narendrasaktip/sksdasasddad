@@ -3176,5 +3176,6 @@
   "No proxy · direct": "No proxy · direct",
   "Auto-approve all interception asks and in-scope target requests; deny/block rules still apply.": "Approuve automatiquement toutes les demandes d’interception et les cibles dans le périmètre ; les règles de refus/blocage restent appliquées.",
   "Export cookies to task": "Export cookies to task",
-  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}"
+  "Exported {count} cookies for {host}": "Exported {count} cookies for {host}",
+  "Waiting": "En attente"
 }

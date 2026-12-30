@@ -36,7 +36,7 @@ export function NavUser({
     auth.clearToken();
     // Hard navigation: let the browser start a fresh request with the cleared cookie,
     // so middleware reads the empty token correctly and lets /login through
-    window.location.href = "/login";
+    if (window.location.pathname !== "/login") window.location.replace("/login");
   }
 
   return (

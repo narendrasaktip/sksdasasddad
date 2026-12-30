@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { BookOpenIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -82,13 +83,7 @@ export function RSILessonsCard() {
               onClick={() => void setMode(m)}
             >
               {savingMode === m ? <Loader2Icon className="animate-spin" data-icon="inline-start" /> : null}
-              {m === "off"
-                ? t("Off")
-                : m === "shadow"
-                  ? t("Shadow")
-                  : m === "inject"
-                    ? t("Inject")
-                    : t("Auto")}
+              {m === "off" ? t("Off") : m === "shadow" ? t("Shadow") : m === "inject" ? t("Inject") : t("Auto")}
             </Button>
           ))}
           <span className="ml-auto text-muted-foreground text-xs">
@@ -105,15 +100,21 @@ export function RSILessonsCard() {
           </li>
           <li>
             <b className="text-foreground">{t("Shadow")}</b> —{" "}
-            {t("selects lessons and records which tasks would have seen them, but does NOT change the planner/worker prompt (safe preview).")}
+            {t(
+              "selects lessons and records which tasks would have seen them, but does NOT change the planner/worker prompt (safe preview).",
+            )}
           </li>
           <li>
             <b className="text-foreground">{t("Inject")}</b> —{" "}
-            {t("selects every visible lesson, records usage, and appends the lesson block to the planner and worker system prompts.")}
+            {t(
+              "selects every visible lesson, records usage, and appends the lesson block to the planner and worker system prompts.",
+            )}
           </li>
           <li>
             <b className="text-foreground">{t("Auto")}</b> —{" "}
-            {t("injects proven lessons (adopted, or support ≥ 2 live findings/retests) and keeps fresh candidate lessons shadow-only until they are corroborated across tasks.")}
+            {t(
+              "injects proven lessons (adopted, or support ≥ 2 live findings/retests) and keeps fresh candidate lessons shadow-only until they are corroborated across tasks.",
+            )}
           </li>
         </ul>
         {loading ? (
@@ -138,8 +139,7 @@ export function RSILessonsCard() {
                 <div className="text-muted-foreground">{l.action}</div>
                 <div className="text-[10px] text-muted-foreground">
                   {l.category_id ? `${t("category")} #${l.category_id}` : t("no category")} ·{" "}
-                  {l.company_id ? `${t("company")} #${l.company_id}` : t("no company")} ·{" "}
-                  {l.status}
+                  {l.company_id ? `${t("company")} #${l.company_id}` : t("no company")} · {l.status}
                 </div>
               </div>
             ))}

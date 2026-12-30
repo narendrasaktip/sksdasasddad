@@ -250,7 +250,9 @@ export default function MCPPage() {
     const next = on ? (skill.mcps ?? []).filter((n) => n !== serverName) : [...(skill.mcps ?? []), serverName];
     try {
       await api.updateSkillMeta(skill.name, { mcps: next });
-      toast.success(on ? t('Unlinked skill "{name}"', { name: skill.name }) : t('Linked skill "{name}"', { name: skill.name }));
+      toast.success(
+        on ? t('Unlinked skill "{name}"', { name: skill.name }) : t('Linked skill "{name}"', { name: skill.name }),
+      );
       load();
     } catch (e) {
       toast.error(t("Operation failed: {error}", { error: (e as Error).message }));

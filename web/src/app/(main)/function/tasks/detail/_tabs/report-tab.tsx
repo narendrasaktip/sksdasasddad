@@ -107,9 +107,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() =>
-                  void api.reportPDF(taskId, mode).catch((e: Error) => toast.error(e.message))
-                }
+                onClick={() => void api.reportPDF(taskId, mode).catch((e: Error) => toast.error(e.message))}
               >
                 <DownloadIcon /> {t("Download PDF")}
               </Button>

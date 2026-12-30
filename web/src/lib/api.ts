@@ -166,7 +166,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     if (typeof window !== "undefined") {
       localStorage.removeItem("artex_token");
       document.cookie = `artex_token=; path=/; max-age=0; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
-      window.location.href = "/login";
+      if (window.location.pathname !== "/login") window.location.replace("/login");
     }
     throw new Error(t("Unauthorized"));
   }
@@ -243,7 +243,7 @@ export function openSSE(path: string): SSEStream {
   return new SSEStream(sseUrl(path), getToken, () => {
     localStorage.removeItem("artex_token");
     document.cookie = `artex_token=; path=/; max-age=0; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
-    window.location.href = "/login";
+    if (window.location.pathname !== "/login") window.location.replace("/login");
   });
 }
 
@@ -1127,7 +1127,7 @@ export const api = {
       if (typeof window !== "undefined") {
         localStorage.removeItem("artex_token");
         document.cookie = `artex_token=; path=/; max-age=0; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
-        window.location.href = "/login";
+        if (window.location.pathname !== "/login") window.location.replace("/login");
       }
       throw new Error(t("Unauthorized"));
     }

@@ -581,7 +581,7 @@ export default function DashboardPage() {
       : tokenVersion === "new"
         ? dailyTokenDataNew
         : dailyTokenDataOld;
-  const metricValue = (b: DailyProfileBucket | undefined, metric: typeof tokenMetric): number => {
+  const metricValue = React.useCallback((b: DailyProfileBucket | undefined, metric: typeof tokenMetric): number => {
     if (!b) return 0;
     switch (metric) {
       case "input":
@@ -593,16 +593,12 @@ export default function DashboardPage() {
       default:
         return b.input + b.output;
     }
-  };
+  }, []);
   const chartRows = React.useMemo(
     () =>
       dailyTokenData.map((row) => {
         const out: Record<string, string | number> = {
-          date: isMinuteRange
-            ? row.date.slice(11, 16)
-            : isHourlyRange
-              ? row.date.slice(5, 16)
-              : row.date.slice(5),
+          date: isMinuteRange ? row.date.slice(11, 16) : isHourlyRange ? row.date.slice(5, 16) : row.date.slice(5),
         };
         for (const p of visibleProfiles) {
           out[`p_${p.key}`] = metricValue(row.by[p.key], tokenMetric);
@@ -611,7 +607,7 @@ export default function DashboardPage() {
       }),
     // metricValue is a pure expression of tokenMetric/visibleProfiles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dailyTokenData, visibleProfiles, tokenMetric, isMinuteRange, isHourlyRange],
+    [dailyTokenData, visibleProfiles, tokenMetric, isMinuteRange, isHourlyRange, metricValue],
   );
   const profileChartConfig = React.useMemo<ChartConfig>(() => {
     const cfg: ChartConfig = {};
@@ -935,14 +931,11 @@ export default function DashboardPage() {
                         type="button"
                         key={p.key}
                         onClick={() => toggleProfile(p.key)}
-                        title={t(
-                          "Input {input} · Cache read {cache} · Output {output}",
-                          {
-                            input: formatTokens(b?.input ?? 0),
-                            cache: formatTokens(b?.cacheRead ?? 0),
-                            output: formatTokens(b?.output ?? 0),
-                          },
-                        )}
+                        title={t("Input {input} · Cache read {cache} · Output {output}", {
+                          input: formatTokens(b?.input ?? 0),
+                          cache: formatTokens(b?.cacheRead ?? 0),
+                          output: formatTokens(b?.output ?? 0),
+                        })}
                         className={cn(
                           "flex w-full flex-col gap-1 rounded px-1 py-1 text-left text-[10px] transition-colors hover:bg-accent/50",
                           hidden && "opacity-40",
@@ -1021,7 +1014,14 @@ export default function DashboardPage() {
                     key={range}
                     onClick={() => {
                       setTokenRange(range);
-                      if (range === "15m" || range === "30m" || range === "1h" || range === "3h" || range === "12h" || range === "24h") {
+                      if (
+                        range === "15m" ||
+                        range === "30m" ||
+                        range === "1h" ||
+                        range === "3h" ||
+                        range === "12h" ||
+                        range === "24h"
+                      ) {
                         setTokenVersion("new");
                       }
                     }}
@@ -1086,13 +1086,7 @@ export default function DashboardPage() {
                     }
                   />
                   {visibleProfiles.map((p) => (
-                    <Bar
-                      key={p.key}
-                      dataKey={`p_${p.key}`}
-                      stackId="1"
-                      fill={p.color}
-                      radius={[2, 2, 0, 0]}
-                    />
+                    <Bar key={p.key} dataKey={`p_${p.key}`} stackId="1" fill={p.color} radius={[2, 2, 0, 0]} />
                   ))}
                 </BarChart>
               </ChartContainer>
