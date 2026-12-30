@@ -217,17 +217,33 @@ func (t *ToolSet) wafHTTPTool() actool.CoreTool {
 					hdrMap[h.Name] = h.Value
 				}
 			}
+			info, _ := SandboxRunInfoFromContext(ctx)
+			host := ""
+			if u, uerr := url.Parse(in.URL); uerr == nil {
+				host = u.Hostname()
+			}
+			// Reuse the exact UA that earned the exported clearance when the caller
+			// did not supply one explicitly.
+			if host != "" {
+				if ua := LoadWafUA(info.TaskID, host, info.TaskDir); ua != "" {
+					hasUA := false
+					for k := range hdrMap {
+						if strings.EqualFold(k, "user-agent") {
+							hasUA = true
+							break
+						}
+					}
+					if !hasUA {
+						hdrMap["User-Agent"] = ua
+					}
+				}
+			}
 			payload := map[string]any{
 				"method": in.Method, "url": in.URL, "headers": hdrMap, "body": string(reqBody),
 				"impersonate": imp, "cookies": func() map[string]string {
 					// Merge the saved clearance jar for this task+host with explicit cookies;
 					// explicit values win. Reused automatically across workers/requests.
 					merged := map[string]string{}
-					info, _ := SandboxRunInfoFromContext(ctx)
-					host := ""
-					if u, uerr := url.Parse(in.URL); uerr == nil {
-						host = u.Hostname()
-					}
 					if host != "" {
 						if in.ResetCookies {
 							wafJar.Clear(info.TaskID, host, info.TaskDir)

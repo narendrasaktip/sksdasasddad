@@ -164,6 +164,10 @@ func (s *Server) browserCookiesExport(w http.ResponseWriter, r *http.Request) {
 	}
 	taskDir := filepath.Join(s.m.dir, "tasks", taskID)
 	count := agent.MergeWafCookieMap(taskID, host, taskDir, cookies)
+	uaSaved := false
+	if ua, uaErr := s.browserPtr().CurrentUserAgent(ctx); uaErr == nil {
+		uaSaved = agent.MergeWafUA(taskID, host, taskDir, ua)
+	}
 	names := make([]string, 0, len(cookies))
 	for name := range cookies {
 		names = append(names, name)
@@ -171,7 +175,7 @@ func (s *Server) browserCookiesExport(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(names)
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "task_id": taskID, "host": host,
-		"exported": count, "cookie_names": names,
+		"exported": count, "cookie_names": names, "user_agent_saved": uaSaved,
 	})
 }
 

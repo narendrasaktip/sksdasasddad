@@ -76,3 +76,19 @@ func TestMergeWafCookieMapFromExport(t *testing.T) {
 	}
 	wafJar.Clear(taskID, "target.example", dir)
 }
+
+func TestWafUAExportReused(t *testing.T) {
+	dir := t.TempDir()
+	if !MergeWafUA("task-88", "target.example", dir, "Mozilla/5.0 TestUA") {
+		t.Fatal("first UA save should change")
+	}
+	if MergeWafUA("task-88", "target.example", dir, "Mozilla/5.0 TestUA") {
+		t.Fatal("identical UA should not report change")
+	}
+	if got := LoadWafUA("task-88", "TARGET.EXAMPLE", dir); got != "Mozilla/5.0 TestUA" {
+		t.Fatalf("LoadWafUA = %q", got)
+	}
+	if got := LoadWafUA("task-88", "other.example", dir); got != "" {
+		t.Fatalf("UA leaked to other host: %q", got)
+	}
+}

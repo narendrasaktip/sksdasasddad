@@ -29,6 +29,13 @@ func wafJarFile(taskDir string) string {
 	return filepath.Join(taskDir, "waf_cookies.json")
 }
 
+func wafIdentityFile(taskDir string) string {
+	if strings.TrimSpace(taskDir) == "" {
+		return ""
+	}
+	return filepath.Join(taskDir, "waf_identity.json")
+}
+
 func wafJarKey(taskID, host string) string {
 	return strings.TrimSpace(taskID) + "|" + strings.ToLower(strings.TrimSpace(host))
 }
@@ -104,6 +111,48 @@ func MergeWafCookieMap(taskID, host, taskDir string, cookies map[string]string) 
 		return 0
 	}
 	return wafJar.MergeMap(taskID, host, taskDir, cookies)
+}
+
+// MergeWafUA stores the exact User-Agent that earned an exported clearance so
+// WafHTTP replays the cookie with the same UA (cf_clearance is UA+IP bound).
+func MergeWafUA(taskID, host, taskDir, ua string) bool {
+	ua = strings.TrimSpace(ua)
+	if ua == "" {
+		return false
+	}
+	key := wafJarKey(taskID, host)
+	data := map[string]string{}
+	if path := wafIdentityFile(taskDir); path != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, &data)
+		}
+	}
+	if data[key] == ua {
+		return false
+	}
+	data[key] = ua
+	if path := wafIdentityFile(taskDir); path != "" {
+		if raw, err := json.Marshal(data); err == nil {
+			_ = os.WriteFile(path, raw, 0o600)
+		}
+	}
+	return true
+}
+
+func LoadWafUA(taskID, host, taskDir string) string {
+	path := wafIdentityFile(taskDir)
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var data map[string]string
+	if json.Unmarshal(raw, &data) != nil {
+		return ""
+	}
+	return strings.TrimSpace(data[wafJarKey(taskID, host)])
 }
 
 func (s *wafCookieStore) MergeMap(taskID, host, taskDir string, cookies map[string]string) int {

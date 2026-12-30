@@ -887,6 +887,46 @@ func cookieDomainMatches(host, domain string) bool {
 	return h == d || strings.HasSuffix(h, "."+d)
 }
 
+// CurrentUserAgent returns the live shared-browser tab's User-Agent so an
+// exported clearance can be replayed with the exact UA that earned it.
+func (b *sharedBrowser) CurrentUserAgent(ctx context.Context) (string, error) {
+	b.mu.Lock()
+	conn := b.conn
+	target := b.viewed
+	if target == "" {
+		target = b.newestPageLocked()
+	}
+	b.mu.Unlock()
+	if conn == nil {
+		return "", errors.New("the shared browser is not running")
+	}
+	if target != "" {
+		if sid, c, err := b.session(ctx, target); err == nil && c != nil {
+			if raw, cerr := c.Call(ctx, sid, "Runtime.evaluate", map[string]any{"expression": "navigator.userAgent", "returnByValue": true}); cerr == nil {
+				var r struct {
+					Result struct {
+						Value string `json:"value"`
+					} `json:"result"`
+				}
+				if json.Unmarshal(raw, &r) == nil && strings.TrimSpace(r.Result.Value) != "" {
+					return strings.TrimSpace(r.Result.Value), nil
+				}
+			}
+		}
+	}
+	raw, err := conn.Call(ctx, "", "Browser.getVersion", nil)
+	if err != nil {
+		return "", err
+	}
+	var v struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if json.Unmarshal(raw, &v) != nil || strings.TrimSpace(v.UserAgent) == "" {
+		return "", errors.New("browser user agent unavailable")
+	}
+	return strings.TrimSpace(v.UserAgent), nil
+}
+
 // Status is the snapshot the live view renders.
 func (b *sharedBrowser) Status() SharedBrowserStatus {
 	b.mu.Lock()
