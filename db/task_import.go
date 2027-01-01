@@ -213,8 +213,8 @@ func rewriteImportedSnapshot(snapshot *TaskArchiveSnapshot, offset, newTaskID, n
 			maxNodeID = id
 		}
 		row["id"] = oldID + offset
-		if exp, ok := jsonInt64(row["exploration_id"]); ok {
-			row["exploration_id"] = exp + offset
+		if _, ok := jsonInt64(row["exploration_id"]); ok {
+			row["exploration_id"] = newExpID
 		}
 		row["unclaim_token"] = nil
 		row["last_heartbeat_at"] = nil
@@ -265,15 +265,15 @@ func rewriteImportedSnapshot(snapshot *TaskArchiveSnapshot, offset, newTaskID, n
 	for _, table := range []string{"exploration_edges", "exploration_anchors", "task_constraints", "activity", "task_asset_links"} {
 		if err := rewriteRows(table, func(row map[string]any) {
 			shiftRowID(row, "id", offset)
-			if exp, ok := jsonInt64(row["exploration_id"]); ok {
-				row["exploration_id"] = exp + offset
+			if _, ok := jsonInt64(row["exploration_id"]); ok {
+				row["exploration_id"] = newExpID
 			}
 			shiftRowID(row, "src_id", offset)
 			shiftRowID(row, "dst_id", offset)
 			shiftRowID(row, "node_id", offset)
 			shiftRowID(row, "source_node_id", offset)
-			if task, ok := jsonInt64(row["task_id"]); ok {
-				row["task_id"] = task + offset
+			if _, ok := jsonInt64(row["task_id"]); ok {
+				row["task_id"] = newTaskID
 			}
 		}); err != nil {
 			return err
@@ -281,24 +281,24 @@ func rewriteImportedSnapshot(snapshot *TaskArchiveSnapshot, offset, newTaskID, n
 	}
 	if err := rewriteRows("task_scope", func(row map[string]any) {
 		shiftRowID(row, "id", offset)
-		if task, ok := jsonInt64(row["task_id"]); ok {
-			row["task_id"] = task + offset
+		if _, ok := jsonInt64(row["task_id"]); ok {
+			row["task_id"] = newTaskID
 		}
 		row["approved_by_operator"] = false
 	}); err != nil {
 		return err
 	}
 	if err := rewriteRows("task_llm_profiles", func(row map[string]any) {
-		if task, ok := jsonInt64(row["task_id"]); ok {
-			row["task_id"] = task + offset
+		if _, ok := jsonInt64(row["task_id"]); ok {
+			row["task_id"] = newTaskID
 		}
 	}); err != nil {
 		return err
 	}
 	if err := rewriteRows("findings", func(row map[string]any) {
 		shiftRowID(row, "id", offset)
-		if task, ok := jsonInt64(row["task_id"]); ok {
-			row["task_id"] = task + offset
+		if _, ok := jsonInt64(row["task_id"]); ok {
+			row["task_id"] = newTaskID
 		}
 		shiftRowID(row, "node_id", offset)
 	}); err != nil {
@@ -343,21 +343,37 @@ func (d *DB) PrepareTaskImport(snapshot *TaskArchiveSnapshot, opts TaskImportOpt
 	if err := coordinateWithSchemaMigration(tx); err != nil {
 		return nil, nil, err
 	}
-	var maxID int64
-	if err := tx.QueryRow(`SELECT GREATEST(
- COALESCE((SELECT MAX(id) FROM tasks),0),
- COALESCE((SELECT MAX(id) FROM explorations),0),
- COALESCE((SELECT MAX(id) FROM exploration_nodes),0),
- COALESCE((SELECT MAX(id) FROM findings),0),
- COALESCE((SELECT MAX(id) FROM activity),0),
- COALESCE((SELECT MAX(id) FROM task_constraints),0),
- COALESCE((SELECT MAX(id) FROM task_scope),0),
- COALESCE((SELECT MAX(id) FROM finding_traffic_bindings),0))`).Scan(&maxID); err != nil {
+	var maxTaskID, maxExpID, maxID int64
+	if err := tx.QueryRow(`SELECT
+	  GREATEST(COALESCE((SELECT MAX(id) FROM tasks),0),0),
+	  GREATEST(COALESCE((SELECT MAX(id) FROM explorations),0),0),
+	  GREATEST(
+   COALESCE((SELECT MAX(id) FROM tasks),0),
+   COALESCE((SELECT MAX(id) FROM explorations),0),
+   COALESCE((SELECT MAX(id) FROM exploration_nodes),0),
+   COALESCE((SELECT MAX(id) FROM findings),0),
+   COALESCE((SELECT MAX(id) FROM activity),0),
+   COALESCE((SELECT MAX(id) FROM task_constraints),0),
+   COALESCE((SELECT MAX(id) FROM task_scope),0),
+   COALESCE((SELECT MAX(id) FROM finding_traffic_bindings),0))`).Scan(&maxTaskID, &maxExpID, &maxID); err != nil {
 		return nil, nil, err
 	}
 	offset := maxID + 1000
-	newTaskID := snapshot.TaskID + offset
-	newExpID := snapshot.ExplorationID + offset
+	var newTaskID, newExpID int64
+	if err := tx.QueryRow(`SELECT GREATEST(nextval(pg_get_serial_sequence('tasks','id')), $1)`, maxTaskID+1).Scan(&newTaskID); err != nil {
+		return nil, nil, err
+	}
+	if err := tx.QueryRow(`SELECT GREATEST(nextval(pg_get_serial_sequence('explorations','id')), $1)`, maxExpID+1).Scan(&newExpID); err != nil {
+		return nil, nil, err
+	}
+	// Keep the sequences at or above the imported IDs so later inserts cannot
+	// collide with the manually-assigned task/exploration IDs.
+	if _, err := tx.Exec(`SELECT setval(pg_get_serial_sequence('tasks','id'), $1, true)`, newTaskID); err != nil {
+		return nil, nil, err
+	}
+	if _, err := tx.Exec(`SELECT setval(pg_get_serial_sequence('explorations','id'), $1, true)`, newExpID); err != nil {
+		return nil, nil, err
+	}
 	originalName := ""
 	if rows, err := decodeArchiveRows(snapshot.Tables["tasks"]); err == nil && len(rows) == 1 {
 		originalName, _ = rows[0]["name"].(string)
