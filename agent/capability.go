@@ -239,6 +239,36 @@ func (t *ToolSet) checkIntentCapabilities(it intentItem) (warning string, err er
 	return warning, nil
 }
 
+func (t *ToolSet) checkLaneGateBacklog(it intentItem) error {
+	if t == nil || t.ts == nil || t.taskID <= 0 {
+		return nil
+	}
+	payload := map[string]any{"summary": it.Summary}
+	if lane := strings.TrimSpace(it.Lane); lane != "" {
+		payload["lane"] = lane
+	}
+	if len(it.Consumes) > 0 {
+		payload["consumes"] = it.Consumes
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil
+	}
+	ok, reason, err := t.ts.IntentLaneGate(&db.Node{Kind: db.KindIntent, Payload: raw})
+	if err != nil || ok {
+		return nil
+	}
+	n, err := t.ts.CountBlockedLaneGateIntents()
+	if err != nil {
+		return nil
+	}
+	const maxBlockedLaneIntents = 8
+	if n >= maxBlockedLaneIntents {
+		return fmt.Errorf("lane-gate backlog full (%d blocked intents waiting on prerequisites): resolve the missing capability first instead of adding another gated intent (%s)", n, reason)
+	}
+	return nil
+}
+
 func (t *ToolSet) capabilityOverview() (held, required, closed []map[string]any) {
 	if t.ts == nil {
 		return nil, nil, nil

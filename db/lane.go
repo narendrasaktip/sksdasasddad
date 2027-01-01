@@ -189,6 +189,17 @@ func missingCapability(raw json.RawMessage, held []capabilityKey) string {
 	return fmt.Sprintf("capability %q %q (not held)", ref.Verb, ref.Object)
 }
 
+// CountBlockedLaneGateIntents counts intents currently parked by the dispatch
+// lane gate, so the planner can be stopped from stacking more blocked work
+// behind the same missing prerequisite.
+func (s *ExplorationStore) CountBlockedLaneGateIntents() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM exploration_nodes
+WHERE exploration_id=$1 AND kind='intent' AND state='blocked'
+  AND COALESCE(blocked_reason,'') LIKE $2`, s.expID, LaneGateReasonPrefix+"%").Scan(&n)
+	return n, err
+}
+
 // ReopenIntentsByBlockedReasonPrefix releases every intent the dispatch gate
 // blocked. Called when a capability becomes held. Reopening broadly is safe and
 // cheap: the gate re-evaluates each intent at claim time and re-blocks the ones

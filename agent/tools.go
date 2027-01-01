@@ -1602,6 +1602,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := t.checkLaneGateBacklog(it); err != nil {
+		return 0, err
+	}
 	// Validate anchors first (before creating the node, so a bad anchor leaves no orphan intent).
 	parents := pidList(it.ParentIDs)
 	for _, pidv := range parents {

@@ -94,9 +94,10 @@ type Server struct {
 	modelDialContext    func(ctx context.Context, network, addr string) (net.Conn, error)
 	modelRootCAs        *x509.CertPool
 
-	loginLimit     *loginLimiter  // per-IP attempt limit on POST /api/auth/login
-	pwdLimit       *loginLimiter  // attempt limit on POST /api/auth/change-password (IP + session token)
-	trustedProxies []netip.Prefix // ARTEX_TRUSTED_PROXIES; see clientIP
+	loginLimit       *loginLimiter  // per-IP attempt limit on POST /api/auth/login
+	globalLoginLimit *loginLimiter  // server-wide attempt limit (distributed IP brute force)
+	pwdLimit         *loginLimiter  // attempt limit on POST /api/auth/change-password (IP + session token)
+	trustedProxies   []netip.Prefix // ARTEX_TRUSTED_PROXIES; see clientIP
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
 	// scheduler tick and an HTTP settings change / task creation can't both count
@@ -226,7 +227,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		provByProfile:  map[int64]*provEntry{},
 		capByProfile:   map[int64]*llmpool.Pool{},
 		taskAgents:     map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
-		loginLimit: newLoginLimiter(time.Now), pwdLimit: newLoginLimiter(time.Now)}
+		loginLimit: newLoginLimiter(time.Now), globalLoginLimit: newGlobalLoginLimiter(time.Now), pwdLimit: newLoginLimiter(time.Now)}
 	s.oast = newOASTStore()
 	s.llmHealth, s.llmHealthSync = newLLMHealthRegistry(ctx, m.pg)
 	for _, o := range opts {

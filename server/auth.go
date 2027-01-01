@@ -660,6 +660,15 @@ func logAuthAttempt(level, outcome, ip, user, reason, ua string) {
 func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(string) (string, bool, error)) {
 	ip := clientIP(r, s.trustedProxies)
 	ua := r.UserAgent()
+	if s.globalLoginLimit != nil {
+		if wait := s.globalLoginLimit.allow("global"); wait > 0 {
+			secs := int((wait + time.Second - 1) / time.Second)
+			logAuthAttempt("WARN", "blocked", ip, "", fmt.Sprintf("global_rate_limited(retry_after=%ds)", secs), ua)
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			writeErr(w, 429, fmt.Sprintf("Too many login attempts, try again in %d seconds", secs))
+			return
+		}
+	}
 	if wait := s.loginLimit.allow(ip); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		logAuthAttempt("WARN", "blocked", ip, "", fmt.Sprintf("rate_limited(retry_after=%ds)", secs), ua)

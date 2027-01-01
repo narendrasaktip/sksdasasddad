@@ -19,6 +19,13 @@ const (
 	loginMaxBlock    = 15 * time.Minute // cap on the block; an entry idle this long is dropped
 	loginSweepEvery  = time.Minute      // how often stale entries are swept
 	loginMaxEntries  = 10000            // hard cap on tracked IPs
+
+	// Distributed attempts (one try per random IP) bypass the per-IP bucket;
+	// this server-wide bucket caps the total login failure rate instead.
+	globalLoginMaxAttempts = 60
+	globalLoginWindow      = time.Minute
+	globalLoginBaseBlock   = time.Minute
+	globalLoginMaxBlock    = 10 * time.Minute
 )
 
 type loginEntry struct {
@@ -29,19 +36,30 @@ type loginEntry struct {
 	lastSeen     time.Time
 }
 
-// loginLimiter counts login attempts per IP. Past loginMaxAttempts in one
-// loginWindow the IP is blocked for loginBaseBlock; every attempt while blocked,
-// and every later block, doubles the block up to loginMaxBlock. State is in
-// memory only and swept of idle entries, so a restart clears it.
 type loginLimiter struct {
-	mu        sync.Mutex
-	now       func() time.Time
-	entries   map[string]*loginEntry
-	lastSweep time.Time
+	mu          sync.Mutex
+	now         func() time.Time
+	entries     map[string]*loginEntry
+	lastSweep   time.Time
+	maxAttempts int
+	window      time.Duration
+	baseBlock   time.Duration
+	maxBlock    time.Duration
 }
 
 func newLoginLimiter(now func() time.Time) *loginLimiter {
-	return &loginLimiter{now: now, entries: map[string]*loginEntry{}}
+	return newLoginLimiterConfig(now, loginMaxAttempts, loginWindow, loginBaseBlock, loginMaxBlock)
+}
+
+func newGlobalLoginLimiter(now func() time.Time) *loginLimiter {
+	return newLoginLimiterConfig(now, globalLoginMaxAttempts, globalLoginWindow, globalLoginBaseBlock, globalLoginMaxBlock)
+}
+
+func newLoginLimiterConfig(now func() time.Time, maxAttempts int, window, baseBlock, maxBlock time.Duration) *loginLimiter {
+	return &loginLimiter{
+		now: now, entries: map[string]*loginEntry{},
+		maxAttempts: maxAttempts, window: window, baseBlock: baseBlock, maxBlock: maxBlock,
+	}
 }
 
 // allow records one attempt from ip. It returns 0 when the attempt may go on,
@@ -61,18 +79,18 @@ func (l *loginLimiter) allow(ip string) time.Duration {
 	}
 	e.lastSeen = now
 	if now.Before(e.blockedUntil) {
-		e.block = min(2*e.block, loginMaxBlock)
+		e.block = min(2*e.block, l.maxBlock)
 		e.blockedUntil = now.Add(e.block)
 		return e.block
 	}
-	if now.Sub(e.windowStart) >= loginWindow {
+	if now.Sub(e.windowStart) >= l.window {
 		e.attempts, e.windowStart = 0, now
 	}
-	if e.attempts >= loginMaxAttempts {
+	if e.attempts >= l.maxAttempts {
 		if e.block == 0 {
-			e.block = loginBaseBlock
+			e.block = l.baseBlock
 		} else {
-			e.block = min(2*e.block, loginMaxBlock)
+			e.block = min(2*e.block, l.maxBlock)
 		}
 		e.blockedUntil = now.Add(e.block)
 		e.attempts, e.windowStart = 0, now
@@ -99,7 +117,7 @@ func (l *loginLimiter) sweep(now time.Time) {
 	}
 	l.lastSweep = now
 	for ip, e := range l.entries {
-		if now.Sub(e.lastSeen) >= loginMaxBlock {
+		if now.Sub(e.lastSeen) >= l.maxBlock {
 			delete(l.entries, ip)
 		}
 	}
