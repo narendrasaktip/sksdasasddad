@@ -1313,6 +1313,7 @@ export interface LLMProfile {
   disabled?: boolean;
   // Live circuit-breaker state from GET /api/llm/profiles: ok | degraded | tripped | disabled.
   breaker_state?: "ok" | "degraded" | "tripped" | "disabled";
+  breaker_permanent?: boolean;
   breaker_fails?: number;
   breaker_trips?: number;
   breaker_cooldown_secs?: number;
@@ -1379,6 +1380,7 @@ export interface LLMPoolMember {
   active: boolean; // whether this is the currently active profile (always chain head)
   excluded: boolean; // pool_exclude: not part of the pool
   state: "ok" | "degraded" | "tripped" | "disabled";
+  permanent?: boolean;
   fails: number;
   trips: number;
   cooldown_secs: number;

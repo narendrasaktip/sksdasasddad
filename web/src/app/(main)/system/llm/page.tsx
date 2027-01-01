@@ -111,6 +111,18 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   const state = p.breaker_state ?? m?.state ?? "ok";
   const cooldown = p.breaker_cooldown_secs ?? m?.cooldown_secs ?? 0;
   const lastError = p.breaker_last_error ?? m?.last_error;
+  if (p.breaker_permanent || m?.permanent) {
+    return {
+      label: t("Auto-disabled"),
+      cls: "border-destructive/50 text-destructive",
+      hint: lastError
+        ? t("Skipped after repeated failures; recovery probe will re-enable it when stable. Last error: {error}", {
+            error: lastError,
+          })
+        : t("Skipped after repeated failures; recovery probe will re-enable it when stable."),
+      inactive: true,
+    };
+  }
   if (state === "tripped" || state === "disabled") {
     const cd = cooldown > 0 ? cooldownText(cooldown) : "";
     const label = p.breaker_timeout

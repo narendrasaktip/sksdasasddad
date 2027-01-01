@@ -45,6 +45,12 @@ func fillProfileBreakerHealth(dtos []LLMProfileDTO, profiles []*db.LLMProfile, r
 		dto.BreakerFails = st.Fails
 		dto.BreakerTrips = st.Trips
 		dto.BreakerLastError = condenseBreakerError(st.LastError)
+		if st.Permanent {
+			dto.BreakerState = "tripped"
+			dto.BreakerPermanent = true
+			dto.BreakerCooldownSecs = 0
+			continue
+		}
 		if st.Open() {
 			dto.BreakerState = "tripped"
 			if secs := int(st.OpenUntil.Sub(now).Seconds()) + 1; secs > 0 {

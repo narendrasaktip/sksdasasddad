@@ -744,6 +744,7 @@ type LLMProfileDTO struct {
 	// tripped = the circuit breaker auto-disabled it (e.g. repeated timeouts)
 	// until the cooldown/probe recovers; disabled = manual switch off.
 	BreakerState        string `json:"breaker_state,omitempty"`
+	BreakerPermanent    bool   `json:"breaker_permanent,omitempty"`
 	BreakerFails        int    `json:"breaker_fails,omitempty"`
 	BreakerTrips        int    `json:"breaker_trips,omitempty"`
 	BreakerCooldownSecs int    `json:"breaker_cooldown_secs,omitempty"`

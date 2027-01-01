@@ -423,6 +423,7 @@ type LLMPoolMemberStatus struct {
 	Excluded  bool   `json:"excluded"` // pool_exclude — not a failover target
 	// Health: state is "ok" | "degraded" (failing but not tripped) | "tripped".
 	State        string `json:"state"`
+	Permanent    bool   `json:"permanent,omitempty"`
 	Fails        int    `json:"fails"`
 	Trips        int    `json:"trips"`
 	CooldownSecs int    `json:"cooldown_secs"` // remaining cooling-off seconds; 0 = none
@@ -466,6 +467,10 @@ func (s *Server) llmPoolStatus() map[string]any {
 		}
 		if p.Disabled {
 			m.State = "disabled"
+		} else if st.Permanent {
+			m.State = "tripped"
+			m.Permanent = true
+			m.CooldownSecs = 0
 		} else if st.Open() {
 			m.State = "tripped"
 			m.CooldownSecs = int(st.OpenUntil.Sub(now).Seconds()) + 1

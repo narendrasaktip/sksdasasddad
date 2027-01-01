@@ -2520,6 +2520,12 @@ func (s *Server) pgSetProfileDisabled(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// A manual disable/enable is an operator reset: drop any stale breaker
+	// cooldown (and persisted health row) so re-enabling starts clean and the
+	// disabled card never shows an old/huge cooldown timer.
+	if s.llmHealth != nil {
+		s.llmHealth.Reset(id)
+	}
 	s.invalidateProfileAgents()
 	s.reapplyActiveProfile()
 	writeJSON(w, 200, map[string]any{"ok": true, "id": id, "disabled": *body.Disabled})

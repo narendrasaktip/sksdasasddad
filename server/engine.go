@@ -2017,8 +2017,10 @@ func (e *Engine) claimNext(t *Task, name string) (*db.Node, string) {
 		if ok, reason, err := t.Store.IntentLaneGate(in); err != nil {
 			log.Printf("[worker %s] task %s intent #%d lane gate check failed: %v (allowing claim)", name, t.ID, in.ID, err)
 		} else if !ok {
-			if perr := t.Store.SetIntentBlockedReason(in.ID, reason); perr == nil {
-				log.Printf("[worker %s] task %s intent #%d held by lane gate: %s", name, t.ID, in.ID, reason)
+			if changed, perr := t.Store.SetIntentBlockedReasonIfOpen(in.ID, reason); perr == nil {
+				if changed {
+					log.Printf("[worker %s] task %s intent #%d held by lane gate: %s", name, t.ID, in.ID, reason)
+				}
 				continue
 			} else {
 				log.Printf("[worker %s] task %s intent #%d lane gate blocked (%s) but persist failed: %v (allowing claim)", name, t.ID, in.ID, reason, perr)
