@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
@@ -103,12 +104,26 @@ func (s *Server) createSession(id, ip, ua string) {
 	}
 }
 
+// legacySessionID derives a stable tracking id for pre-session JWTs (no jti),
+// so already-logged-in browsers show up without forcing a logout.
+func legacySessionID(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return "token-" + hex.EncodeToString(sum[:12])
+}
+
 // requireActiveSession checks a JWT's jti against auth_sessions. Tokens minted
-// before session tracking (empty jti) stay valid until their natural expiry.
-func (s *Server) requireActiveSession(tok string) (string, bool) {
+// before session tracking (empty jti) are registered lazily under a token hash.
+func (s *Server) requireActiveSession(tok, ip, ua string) (string, bool) {
 	sid := jwtSessionID(tok, s.jwtKey)
 	if sid == "" {
-		return "", true
+		if tok == "" {
+			return "", false
+		}
+		sid = legacySessionID(tok)
+		if s.m != nil && s.m.pg != nil {
+			_ = s.m.pg.CreateAuthSession(sid, ip, ua, time.Now().Add(jwtTTL))
+		}
+		return sid, true
 	}
 	if s.m == nil || s.m.pg == nil {
 		return sid, true
@@ -184,7 +199,14 @@ func (s *Server) authSessionsRevokeOthers(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) sessionIDFromRequest(r *http.Request) string {
-	return jwtSessionID(extractToken(r), s.jwtKey)
+	tok := extractToken(r)
+	if sid := jwtSessionID(tok, s.jwtKey); sid != "" {
+		return sid
+	}
+	if tok != "" && s.sessionOK(tok) {
+		return legacySessionID(tok)
+	}
+	return ""
 }
 
 func (s *Server) totpStatus(w http.ResponseWriter, r *http.Request) {

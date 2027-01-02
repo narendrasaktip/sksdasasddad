@@ -382,7 +382,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "token is invalid or expired")
 			return
 		}
-		if sid, alive := s.requireActiveSession(tok); !alive {
+		if sid, alive := s.requireActiveSession(tok, clientIP(r, s.trustedProxies), r.UserAgent()); !alive {
 			writeErr(w, 401, "session was revoked or expired")
 			return
 		} else {
