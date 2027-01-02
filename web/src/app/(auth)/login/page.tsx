@@ -18,6 +18,8 @@ import { auth } from "@/lib/auth";
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
+  const [totpRequired, setTotpRequired] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -53,8 +55,9 @@ export default function LoginPage() {
     }
     api
       .authStatus()
-      .then(({ initialized }) => {
+      .then(({ initialized, totp_enabled }) => {
         if (!initialized) router.replace("/setup");
+        setTotpRequired(Boolean(totp_enabled));
       })
       .catch(() => setError(t("Unable to connect to the backend service")))
       .finally(() => setChecking(false));
@@ -69,11 +72,17 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      const { token } = await api.login("ARTEX", password);
+      const { token } = await api.login("ARTEX", password, totpCode.trim());
       auth.setToken(token);
       window.location.replace("/function/tasks");
-    } catch {
-      setError(t("Incorrect username or password"));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/two-factor/i.test(msg)) {
+        setTotpRequired(true);
+        setError(msg);
+      } else {
+        setError(t("Incorrect username or password"));
+      }
     } finally {
       setLoading(false);
     }
@@ -137,6 +146,20 @@ export default function LoginPage() {
                 autoComplete="current-password"
               />
             </div>
+            {totpRequired && (
+              <div className="space-y-1.5">
+                <Label htmlFor="totp-code">{t("Authenticator code")}</Label>
+                <Input
+                  id="totp-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder={t("6-digit code from Google Authenticator")}
+                  autoComplete="one-time-code"
+                />
+              </div>
+            )}
             <div className="flex items-start gap-2">
               <Checkbox
                 id="agree-terms"
@@ -157,7 +180,11 @@ export default function LoginPage() {
               </Label>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={loading || !password || !agreed || (totpRequired && totpCode.length !== 6)}
+            >
               {loading ? t("Signing in...") : t("Sign in")}
             </Button>
           </form>

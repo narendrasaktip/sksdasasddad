@@ -310,8 +310,29 @@ export const api = {
     }>("/health"),
 
   // ---- auth ----
-  authStatus: () => get<{ initialized: boolean }>("/auth/status"),
-  login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
+  authStatus: () => get<{ initialized: boolean; totp_enabled?: boolean }>("/auth/status"),
+  login: (username: string, password: string, totpCode?: string) =>
+    post<{ token: string }>("/auth/login", { username, password, totp_code: totpCode ?? "" }),
+  authSessions: () =>
+    get<{
+      sessions: {
+        id: string;
+        ip: string;
+        user_agent: string;
+        created_at: string;
+        last_seen_at: string;
+        expires_at: string;
+        current?: boolean;
+      }[];
+      current: string;
+    }>("/security/sessions"),
+  revokeAuthSession: (id: string) => del<{ ok: boolean }>(`/security/sessions/${encodeURIComponent(id)}`),
+  revokeOtherAuthSessions: () => post<{ ok: boolean; revoked: number }>("/security/sessions/revoke-others"),
+  totpStatus: () => get<{ enabled: boolean }>("/security/totp/status"),
+  totpSetup: () => post<{ secret: string; otpauth_url: string }>("/security/totp/setup"),
+  totpEnable: (code: string) => post<{ ok: boolean; enabled: boolean }>("/security/totp/enable", { code }),
+  totpDisable: (password: string, code: string) =>
+    post<{ ok: boolean; enabled: boolean }>("/security/totp/disable", { password, code }),
   initPassword: (password: string, setupToken: string) =>
     post<{ token: string }>("/auth/init", { password, setup_token: setupToken }),
   changePassword: (oldPassword: string, newPassword: string) =>

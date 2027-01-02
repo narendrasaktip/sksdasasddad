@@ -97,6 +97,7 @@ type Server struct {
 	loginLimit       *loginLimiter  // per-IP attempt limit on POST /api/auth/login
 	globalLoginLimit *loginLimiter  // server-wide attempt limit (distributed IP brute force)
 	pwdLimit         *loginLimiter  // attempt limit on POST /api/auth/change-password (IP + session token)
+	sessionTouch     sync.Map       // session id -> last DB touch unix second
 	trustedProxies   []netip.Prefix // ARTEX_TRUSTED_PROXIES; see clientIP
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
@@ -836,6 +837,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/init", s.authInit)
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	mux.HandleFunc("GET /api/security/sessions", s.authSessionsList)
+	mux.HandleFunc("DELETE /api/security/sessions/{id}", s.authSessionRevoke)
+	mux.HandleFunc("POST /api/security/sessions/revoke-others", s.authSessionsRevokeOthers)
+	mux.HandleFunc("GET /api/security/totp/status", s.totpStatus)
+	mux.HandleFunc("POST /api/security/totp/setup", s.totpSetup)
+	mux.HandleFunc("POST /api/security/totp/enable", s.totpEnable)
+	mux.HandleFunc("POST /api/security/totp/disable", s.totpDisable)
 
 	mux.HandleFunc("/api/oast/cb/", s.oastCallback) // public OAST callback (no JWT)
 	mux.HandleFunc("GET /api/system/metrics", s.systemMetrics)

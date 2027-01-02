@@ -22,6 +22,7 @@ import type { Settings } from "@/lib/types";
 import { NoiseProfileCard } from "./noise-profile-card";
 import { RSILessonsCard } from "./rsi-lessons-card";
 import { SharedBrowserCard } from "./shared-browser-card";
+import { SecurityCard } from "./security-card";
 import { SSRFVerificationCard } from "./ssrf-verification-card";
 import { StealthCard } from "./stealth-card";
 
@@ -498,6 +499,7 @@ export default function SystemSettingsPage() {
           <TabsTrigger value="network">{t("Network & browser")}</TabsTrigger>
           <TabsTrigger value="search">{t("Search & keys")}</TabsTrigger>
           <TabsTrigger value="tools">{t("Tools")}</TabsTrigger>
+          <TabsTrigger value="security">{t("Security")}</TabsTrigger>
         </TabsList>
         <TabsContent value="runtime">
           <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
@@ -1221,6 +1223,9 @@ export default function SystemSettingsPage() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+        <TabsContent value="security">
+          <SecurityCard />
         </TabsContent>
         <TabsContent value="tools">
           <div className="columns-1 gap-4 md:gap-6 lg:columns-2">

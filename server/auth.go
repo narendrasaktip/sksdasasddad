@@ -190,14 +190,34 @@ func signJWT(key []byte) (string, error) {
 
 // signJWTVersion issues a 7-day HS256 token bound to a password version.
 func signJWTVersion(key []byte, version int64) (string, error) {
+	return signJWTVersionSession(key, version, "")
+}
+
+func signJWTVersionSession(key []byte, version int64, sessionID string) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, sessionClaims{
 		Pwd: version,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   "ARTEX",
+			ID:        sessionID,
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 		},
 	}).SignedString(key)
+}
+
+// jwtSessionID returns the jti session id of a valid token, or "".
+func jwtSessionID(tokenStr string, key []byte) string {
+	claims := &sessionClaims{}
+	t, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method")
+		}
+		return key, nil
+	})
+	if err != nil || !t.Valid {
+		return ""
+	}
+	return claims.ID
 }
 
 // verifyJWT returns true when tokenStr is a valid, non-expired HS256 token.
@@ -362,6 +382,12 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "token is invalid or expired")
 			return
 		}
+		if sid, alive := s.requireActiveSession(tok); !alive {
+			writeErr(w, 401, "session was revoked or expired")
+			return
+		} else {
+			s.touchSession(sid, clientIP(r, s.trustedProxies), r.UserAgent())
+		}
 		h.ServeHTTP(w, r)
 	})
 }
@@ -380,7 +406,8 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"initialized": hash != ""})
+	totpEnabled, _, _ := s.totpState(pg)
+	writeJSON(w, 200, map[string]any{"initialized": hash != "", "totp_enabled": totpEnabled})
 }
 
 // setupTokenOut is where the setup token is printed: the stderr of the process.
@@ -530,11 +557,13 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 	s.setupToken = ""
 	s.setupMu.Unlock()
 	s.applyPasswordVersion(version)
-	tok, err := signJWTVersion(s.jwtKey, version)
+	sid := randomSessionID()
+	tok, err := signJWTVersionSession(s.jwtKey, version, sid)
 	if err != nil {
 		writeErr(w, 500, "token generation failed")
 		return
 	}
+	s.createSession(sid, clientIP(r, s.trustedProxies), r.UserAgent())
 	writeJSON(w, 200, map[string]any{"token": tok})
 }
 
@@ -599,6 +628,8 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.passwordChangeReset(r)
 	s.applyPasswordVersion(version)
+	// Old password-version tokens are invalid; clear them from the active list too.
+	_, _ = pg.RevokeOtherAuthSessions("")
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -679,6 +710,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		TotpCode string `json:"totp_code"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		logAuthAttempt("WARN", "failed", ip, "", "bad_request", ua)
@@ -706,6 +738,30 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
+	var totpOn bool
+	var totpSecret string
+	if en, _, terr := getSetting(settingTOTPEnabled); terr != nil {
+		writeErr(w, 503, errDataSourceUnavailable)
+		return
+	} else if sec, _, serr := getSetting(settingTOTPSecret); serr != nil {
+		writeErr(w, 503, errDataSourceUnavailable)
+		return
+	} else {
+		totpSecret = strings.TrimSpace(sec)
+		totpOn = strings.EqualFold(strings.TrimSpace(en), "true") && totpSecret != ""
+	}
+	if totpOn {
+		code := strings.TrimSpace(req.TotpCode)
+		if code == "" {
+			writeJSON(w, 401, map[string]any{"error": "Two-factor code required", "totp_required": true})
+			return
+		}
+		if !verifyTOTP(totpSecret, code) {
+			logAuthAttempt("WARN", "failed", ip, req.Username, "invalid_totp", ua)
+			writeErr(w, 401, "Invalid two-factor code")
+			return
+		}
+	}
 	s.loginLimit.reset(ip)
 	if s.pwdState.Load() == pwdUnreadable {
 		s.loadPasswordVersion()
@@ -715,12 +771,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	tok, err := signJWTVersion(s.jwtKey, s.pwdVersion.Load())
+	sid := randomSessionID()
+	tok, err := signJWTVersionSession(s.jwtKey, s.pwdVersion.Load(), sid)
 	if err != nil {
 		logAuthAttempt("ERROR", "failed", ip, req.Username, "token_error", ua)
 		writeErr(w, 500, "token generation failed")
 		return
 	}
+	s.createSession(sid, ip, ua)
 	logAuthAttempt("INFO", "succeeded", ip, req.Username, "", ua)
 	writeJSON(w, 200, map[string]any{"token": tok})
 }
