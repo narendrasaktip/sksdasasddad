@@ -232,7 +232,7 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused, blockTimeout
 	}
 
 	status := lifecycle.Status
-	if wasTerminal {
+	if wasTerminal || wasPaused {
 		status = "running"
 	}
 	if err := s.m.ApplyTaskAdmission(t.ID, lifecycle.Status, status, shouldQueue, mode, wasQueued); err != nil {
