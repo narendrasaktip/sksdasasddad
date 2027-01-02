@@ -444,6 +444,15 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
+			// Chat attachments live under sessions/<conv>/uploads; copy referenced
+			// files into this task's workspace and rewrite the task goal paths.
+			if newDesc, newGoal := s.adoptSessionUploads(t, a.Description, a.Goal); newDesc != a.Description || newGoal != a.Goal {
+				a.Description, a.Goal = newDesc, newGoal
+				t.Description, t.Goal = newDesc, newGoal
+				if id, e := strconv.ParseInt(t.ID, 10, 64); e == nil {
+					_, _ = s.m.PG().Exec(`UPDATE tasks SET description=$1, goal=$2 WHERE id=$3`, newDesc, newGoal, id)
+				}
+			}
 			if a.ParentRef != "" {
 				t.ParentRef = a.ParentRef
 				if id, e := strconv.ParseInt(t.ID, 10, 64); e == nil {

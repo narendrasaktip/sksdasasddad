@@ -2186,7 +2186,17 @@ func parseTarget(text string) (scheme, host string, port int, ok bool) {
 		port = portOr(m[2], 80)
 		return schemeForPort(port), host, port, true
 	}
-	if m := reDomain.FindStringSubmatch(text); m != nil {
+	for _, idx := range reDomain.FindAllStringSubmatchIndex(text, -1) {
+		start, end := idx[0], idx[1]
+		// Skip filesystem paths such as /app/data/.../aajstore-1.py: a path is
+		// not a target host even though its filename matches the domain regex.
+		if start > 0 && (text[start-1] == '/' || text[start-1] == '\\') {
+			continue
+		}
+		m := reDomain.FindStringSubmatch(text[start:end])
+		if m == nil || nonTargetExtensions[strings.ToLower(fileExt(m[1]))] {
+			continue
+		}
 		host = strings.ToLower(m[1])
 		if m[2] == "" {
 			return "https", host, 443, true
@@ -2195,6 +2205,21 @@ func parseTarget(text string) (scheme, host string, port int, ok bool) {
 		return schemeForPort(port), host, port, true
 	}
 	return "", "", 0, false
+}
+
+var nonTargetExtensions = map[string]bool{
+	"py": true, "js": true, "mjs": true, "ts": true, "tsx": true, "sh": true, "bash": true,
+	"json": true, "jsonl": true, "txt": true, "md": true, "html": true, "htm": true, "css": true,
+	"yaml": true, "yml": true, "xml": true, "csv": true, "zip": true, "tar": true, "gz": true,
+	"zst": true, "png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true, "pdf": true, "log": true,
+}
+
+func fileExt(host string) string {
+	i := strings.LastIndexByte(host, '.')
+	if i < 0 || i == len(host)-1 {
+		return ""
+	}
+	return host[i+1:]
 }
 
 func portOr(s string, d int) int {

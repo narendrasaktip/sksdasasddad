@@ -36,3 +36,13 @@ func TestParseTargetURLFollowedByPunctuation(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTargetSkipsUploadedScriptPath(t *testing.T) {
+	if _, host, _, ok := parseTarget("Read /app/data/sessions/conv-1152/uploads/aajstore-1.py and analyze"); ok {
+		t.Fatalf("a script path must not become a target host, got %q", host)
+	}
+	_, host, _, ok := parseTarget("Script /app/data/sessions/conv-1/uploads/aajstore.py target https://aajstore.id/")
+	if !ok || host != "aajstore.id" {
+		t.Fatalf("real target after script path = %q, ok=%v", host, ok)
+	}
+}
