@@ -2076,6 +2076,16 @@ export interface SharedBrowserTab {
   title: string;
 }
 
+export interface RuntimeSecurityPolicy {
+  read_only_mode: boolean;
+  fail_closed: boolean;
+  risk_engine_enabled: boolean;
+  egress_mode: string;
+  egress_allow: string;
+  emergency_stop?: boolean;
+  session_epoch?: number;
+}
+
 export interface SharedBrowserStatus {
   enabled: boolean;
   running: boolean;

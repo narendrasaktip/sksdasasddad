@@ -77,6 +77,7 @@ import type {
   PatternCard,
   PromptVar,
   PromptVersion,
+  RuntimeSecurityPolicy,
   SessionTokenUsage,
   Settings,
   Severity,
@@ -333,6 +334,8 @@ export const api = {
   totpEnable: (code: string) => post<{ ok: boolean; enabled: boolean }>("/security/totp/enable", { code }),
   totpDisable: (password: string, code: string) =>
     post<{ ok: boolean; enabled: boolean }>("/security/totp/disable", { password, code }),
+  securityPolicy: () => get<RuntimeSecurityPolicy>("/security/policy"),
+  setSecurityPolicy: (policy: RuntimeSecurityPolicy) => put<RuntimeSecurityPolicy>("/security/policy", policy),
   initPassword: (password: string, setupToken: string) =>
     post<{ token: string }>("/auth/init", { password, setup_token: setupToken }),
   changePassword: (oldPassword: string, newPassword: string) =>

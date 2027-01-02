@@ -2,17 +2,20 @@
 
 import * as React from "react";
 
-import { Loader2Icon, ShieldCheckIcon, SmartphoneIcon, Trash2Icon } from "lucide-react";
+import { Loader2Icon, ShieldAlertIcon, ShieldCheckIcon, SmartphoneIcon, Trash2Icon } from "lucide-react";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import type { RuntimeSecurityPolicy } from "@/lib/types";
 
 type AuthSession = {
   id: string;
@@ -39,6 +42,9 @@ export function SecurityCard() {
   const [disablePassword, setDisablePassword] = React.useState("");
   const [disableCode, setDisableCode] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [policy, setPolicy] = React.useState<RuntimeSecurityPolicy | null>(null);
+  const [loadingPolicy, setLoadingPolicy] = React.useState(true);
+  const [savingPolicy, setSavingPolicy] = React.useState(false);
 
   const loadSessions = React.useCallback(() => {
     setLoadingSessions(true);
@@ -55,6 +61,12 @@ export function SecurityCard() {
       .totpStatus()
       .then((r) => setTotpEnabled(Boolean(r.enabled)))
       .catch(() => undefined);
+    setLoadingPolicy(true);
+    api
+      .securityPolicy()
+      .then(setPolicy)
+      .catch((e) => toast.error(t("Failed to load security policy: {error}", { error: (e as Error).message })))
+      .finally(() => setLoadingPolicy(false));
   }, [loadSessions]);
 
   React.useEffect(() => {
@@ -108,6 +120,20 @@ export function SecurityCard() {
       toast.error(t("Failed to disable 2FA: {error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const savePolicy = async () => {
+    if (!policy) return;
+    setSavingPolicy(true);
+    try {
+      const next = await api.setSecurityPolicy(policy);
+      setPolicy(next);
+      toast.success(t("Security policy saved"));
+    } catch (e) {
+      toast.error(t("Failed to save security policy: {error}", { error: (e as Error).message }));
+    } finally {
+      setSavingPolicy(false);
     }
   };
 
@@ -200,6 +226,110 @@ export function SecurityCard() {
                 </li>
               ))}
             </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ShieldAlertIcon className="size-4" />
+            {t("Runtime security policy")}
+          </CardTitle>
+          <CardDescription>
+            {t(
+              "Built-in guard/risk hook applied to every agent tool call (stored in DB, takes effect on the next call).",
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {loadingPolicy || !policy ? (
+            <div className="text-muted-foreground text-sm">
+              <Loader2Icon className="mr-2 inline size-4 animate-spin" />
+              {t("Loading…")}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  checked={policy.risk_engine_enabled}
+                  onCheckedChange={(v) => setPolicy({ ...policy, risk_engine_enabled: v === true })}
+                />
+                <span>
+                  <span className="block font-medium">{t("Risk engine enabled")}</span>
+                  <span className="block text-muted-foreground text-xs">
+                    {t(
+                      "Runs the built-in risk scorer for every Bash/Write/Edit call. Turn OFF only for debugging: it disables all risk-based blocks such as env-dump, credential reads, host-escape and exfiltration signals.",
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  checked={policy.read_only_mode}
+                  onCheckedChange={(v) => setPolicy({ ...policy, read_only_mode: v === true })}
+                />
+                <span>
+                  <span className="block font-medium">{t("Read-only mode")}</span>
+                  <span className="block text-muted-foreground text-xs">
+                    {t(
+                      "Forbids shell/write tools (Bash, Write, Edit) for every task; only read-only tools may run. Useful during first contact with an unknown target.",
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  checked={policy.fail_closed}
+                  onCheckedChange={(v) => setPolicy({ ...policy, fail_closed: v === true })}
+                />
+                <span>
+                  <span className="block font-medium">{t("Fail closed")}</span>
+                  <span className="block text-muted-foreground text-xs">
+                    {t(
+                      "If the risk assessment cannot be loaded or errors, refuse the tool call instead of allowing it. Keep ON for production; turning it off allows calls when the guard is broken.",
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <Label htmlFor="sec-egress-mode">{t("Egress mode")}</Label>
+                <select
+                  id="sec-egress-mode"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  value={policy.egress_mode}
+                  onChange={(e) => setPolicy({ ...policy, egress_mode: e.target.value })}
+                >
+                  <option value="off">{t("off — record only")}</option>
+                  <option value="enforce">{t("enforce — refuse unlisted hosts")}</option>
+                </select>
+                <span className="text-muted-foreground text-xs">
+                  {t(
+                    "off logs egress but allows it; enforce blocks any host not in the allowlist below. This is the in-process guard hook, separate from the sandbox egress allowlist.",
+                  )}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="sec-egress-allow">{t("Egress allowlist")}</Label>
+                <Textarea
+                  id="sec-egress-allow"
+                  rows={3}
+                  className="font-mono text-xs"
+                  value={policy.egress_allow}
+                  onChange={(e) => setPolicy({ ...policy, egress_allow: e.target.value })}
+                  placeholder={t("Comma/newline separated exact hosts, .suffix, CIDR, or *")}
+                />
+                <span className="text-muted-foreground text-xs">
+                  {t(
+                    "Used by guard egress mode=off/enforce: exact host, .suffix, CIDR, or * for all. Empty with enforce blocks every external host.",
+                  )}
+                </span>
+              </div>
+              <Button className="w-fit" onClick={() => void savePolicy()} disabled={savingPolicy}>
+                {savingPolicy && <Loader2Icon className="mr-2 size-4 animate-spin" />}
+                {t("Save security policy")}
+              </Button>
+            </>
           )}
         </CardContent>
       </Card>
