@@ -11,6 +11,7 @@ var skillSuggestionKeywords = []struct {
 	skill    string
 	keywords []string
 }{
+	{"similar-vuln-hunt", []string{"similar vuln", "same vulnerability", "vuln serupa", "other domains", "domain lain", "similar domains", "poc script", "replicate vuln", "script -> other"}},
 	{"topup-storefront", []string{"invoice", "voucher", "steam wallet", "order code", "topup", "top up", "sn ", "serial number", "qris", "duitku", "masuk", "belum bayar", "callback", "storefront"}},
 	{"engineio-feed", []string{"engine.io", "engineio", "socket.io", "socketio", "eio=", "/ws/", "websocket", "wss://", "realtime feed", "polling"}},
 	{"realtime-leak-monitor", []string{"realtime", "real-time", "live feed", "monitor", "watch", "new order", "order stream"}},
