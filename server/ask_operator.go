@@ -153,13 +153,12 @@ func (s *Server) autoContinueAfterAskOperator(taskID string, intentID int64, tim
 	if err != nil || node == nil || node.Kind != "intent" || node.State != "paused" {
 		return
 	}
-	if err := s.m.ApplyTaskPause(t.ID); err != nil {
-		log.Printf("[ask_operator] task %s intent #%d operator timeout pause failed: %v", taskID, intentID, err)
-		return
-	}
-	s.engine.Pause(t.ID, agent.Causef("operator_handoff_timeout", "Operator handoff timed out; task paused for operator input",
-		"The operator did not reply to ask_operator within %s. The task was paused instead of looping into more planning/wait rounds; answer the question or resume after fixing the blocker.", timeout.Round(time.Second)))
-	log.Printf("[ask_operator] task %s intent #%d operator handoff timed out after %s; task paused for operator", taskID, intentID, timeout)
+	// Timed-out operator handoff must not pause the whole task: other intents may
+	// still be runnable, and resuming this intent automatically caused repeated
+	// ask_operator loops. Leave only this intent paused; the planner can keep
+	// scheduling independent work and the operator can reply later to resume it.
+	log.Printf("[ask_operator] task %s intent #%d operator handoff timed out after %s; leaving intent paused for operator", taskID, intentID, timeout)
+	t.Notify()
 }
 
 // commandTargets reads the network targets of a free text with the gate's
