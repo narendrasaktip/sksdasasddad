@@ -51,6 +51,36 @@ var banURLHostRe = regexp.MustCompile(`(?i)\b(?:https?|wss?)://([a-z0-9][a-z0-9.
 // matching words like "status" or file names.
 var banHostRe = regexp.MustCompile(`(?i)\b([a-z0-9][a-z0-9-]{1,62}(?:\.[a-z0-9-]{1,63})+\.[a-z]{2,})\b`)
 
+// knownHostTLDs keeps the bare-host regex from treating code identifiers like
+// nsys.path.insert or datetime.datetime.now as blocked hostnames when tool
+// output contains Python/JS source.
+var knownHostTLDs = map[string]bool{
+	"com": true, "net": true, "org": true, "id": true, "io": true, "co": true,
+	"dev": true, "app": true, "cloud": true, "site": true, "online": true, "xyz": true,
+	"info": true, "biz": true, "me": true, "tv": true, "us": true, "uk": true,
+	"sg": true, "my": true, "shop": true, "store": true, "top": true, "vip": true,
+	"cc": true, "to": true, "ai": true, "tech": true, "pro": true, "link": true,
+	"live": true, "icu": true, "pw": true, "ws": true, "work": true, "life": true,
+	"world": true, "today": true, "asia": true, "in": true, "jp": true, "cn": true,
+	"kr": true, "de": true, "nl": true, "fr": true, "it": true, "ru": true,
+	"br": true, "au": true, "ca": true, "ch": true, "se": true, "no": true,
+	"es": true, "pl": true, "tr": true, "vn": true, "ph": true, "th": true,
+	"tw": true, "hk": true, "nz": true, "za": true, "ae": true, "sa": true,
+	"finance": true, "download": true, "stream": true, "trade": true, "space": true,
+	"website": true, "host": true, "press": true, "page": true, "blog": true,
+	"wiki": true, "network": true, "systems": true, "software": true, "digital": true,
+	"agency": true, "solutions": true, "services": true, "tools": true, "media": true,
+	"news": true, "group": true, "center": true, "market": true, "exchange": true,
+}
+
+func isLikelyBareHost(h string) bool {
+	i := strings.LastIndexByte(h, '.')
+	if i < 0 || i == len(h)-1 {
+		return false
+	}
+	return knownHostTLDs[strings.ToLower(h[i+1:])]
+}
+
 // banMarkers are response signatures that mark a block rather than a normal
 // application answer. Generic CDN headers alone do not count: a marker AND a
 // 403/429 status token must both appear.
@@ -121,7 +151,9 @@ func hostsInText(text string) []string {
 		add(m[1])
 	}
 	for _, m := range banHostRe.FindAllStringSubmatch(text, 12) {
-		add(m[1])
+		if isLikelyBareHost(m[1]) {
+			add(m[1])
+		}
 	}
 	return out
 }
