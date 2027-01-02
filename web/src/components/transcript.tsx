@@ -603,10 +603,12 @@ function parseUserBody(body: string): { text: string; attachments: MsgAttachment
 function UserRow({
   step,
   intent,
+  taskId,
   getDetail,
 }: {
   step: Activity;
   intent?: boolean;
+  taskId?: string;
   getDetail: (seq: number) => Promise<string>;
 }) {
   const Icon = intent ? CrosshairIcon : UserIcon;
@@ -630,6 +632,17 @@ function UserRow({
     };
   }, [inView, step.seq, getDetail, step.summary, inline]);
   const { text, attachments, targetDerivedHosts } = parseUserBody(full ?? step.summary);
+  const openAttachment = async (a: MsgAttachment) => {
+    try {
+      const path = taskId ? `tasks/${taskId}/${a.path}` : a.path;
+      const blob = await api.workspaceBlob(path);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      toast.error(t("Could not open attachment: {error}", { error: (e as Error).message }));
+    }
+  };
   return (
     <div ref={ref} className="mt-3 mb-2 flex min-w-0 justify-end gap-2">
       <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
@@ -644,15 +657,17 @@ function UserRow({
         {attachments.length > 0 && (
           <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
             {attachments.map((a) => (
-              <div
+              <button
                 key={a.path}
-                className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs shadow-sm"
-                title={a.path}
+                type="button"
+                onClick={() => void openAttachment(a)}
+                className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs shadow-sm transition-colors hover:bg-muted/60"
+                title={`${t("Open attachment")} · ${a.path}`}
               >
                 <PaperclipIcon className="size-3 shrink-0 text-primary" />
                 <span className="max-w-[180px] truncate font-medium">{a.name}</span>
                 <span className="shrink-0 text-muted-foreground">{formatBytes(a.size)}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -743,7 +758,7 @@ function ExecView({
             <span className="h-px flex-1 bg-border" />
           </div>
         ) : g.type === "user" ? (
-          <UserRow key={"u" + g.key} step={g.step} intent={g.intent} getDetail={getDetail} />
+          <UserRow key={"u" + g.key} step={g.step} intent={g.intent} taskId={taskId} getDetail={getDetail} />
         ) : g.type === "answer" ? (
           <AnswerBlock key={"a" + g.key} step={g.step} getDetail={getDetail} />
         ) : g.type === "tool" ? (

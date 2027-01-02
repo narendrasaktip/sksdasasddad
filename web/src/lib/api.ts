@@ -709,6 +709,15 @@ export const api = {
     if (!r.ok) throw new Error(t("Upload failed: {error}", { error: r.status }));
     return r.json() as Promise<{ uploaded: number }>;
   },
+  workspaceBlob: async (path: string) => {
+    if (MOCK) return new Blob([`(demo) Sample attachment ${path}.`], { type: "text/plain" });
+    const token = getToken();
+    const r = await fetch(`/api/workspace/download?path=${encodeURIComponent(path)}`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!r.ok) throw new Error(t("Download failed: {error}", { error: r.status }));
+    return r.blob();
+  },
   workspaceDownload: async (path: string) => {
     let blob: Blob;
     if (MOCK) {

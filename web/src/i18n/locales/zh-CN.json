@@ -3210,5 +3210,7 @@
   "Or enter this setup key manually:": "Or enter this setup key manually:",
   "Enable 2FA": "Enable 2FA",
   "Set up Google Authenticator": "Set up Google Authenticator",
-  "Security": "Security"
+  "Security": "Security",
+  "Open attachment": "Open attachment",
+  "Could not open attachment: {error}": "Could not open attachment: {error}"
 }
